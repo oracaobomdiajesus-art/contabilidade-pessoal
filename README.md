@@ -36,10 +36,11 @@ As abas antigas (Gastos Diarios Lana, Gastos Diários Samu, Diários Doces...) *
 1. Suba o arquivo `.xlsx` no Google Drive e abra com **Planilhas Google** (Arquivo → Salvar como Planilhas Google).
 2. Na planilha, abra **Extensões → Apps Script**. Clique em **＋ → Script**, dê o nome **Contabilidade** e cole o `apps-script/Code.gs`. Salve.
    Se a planilha já tiver outros scripts (como o "ocultar.colunas"), deixe-os como estão: este código não usa `onOpen`, então os dois menus convivem.
-3. Escolha a função **configurarPlanilha** e clique em ▶ Executar. Autorize o acesso.
-4. Volte para a planilha e recarregue a página. Vai aparecer o menu **💰 Contabilidade**:
-   - **Copiar dados das abas antigas para Lançamentos** (pode rodar de novo sem duplicar).
-   - **Definir senha do site**.
+3. No começo do arquivo, escreva a senha do site entre as aspas de `const NOVA_SENHA = '';` e salve.
+4. Escolha a função **prepararTudo** e clique em ▶ Executar (autorize na primeira vez). Ela cria as abas, copia os dados
+   antigos para Lançamentos (pode rodar de novo sem duplicar) e grava a senha. O resultado aparece no registro de execução.
+   Depois **apague a senha** de `NOVA_SENHA` e salve de novo.
+   No computador, a planilha também ganha o menu **💰 Contabilidade** (no app do celular, menus personalizados não aparecem).
 5. Na aba **Contas**, preencha o **Saldo inicial** e a **Data do saldo inicial** de cada conta, para o saldo bater com o banco.
 6. No Apps Script: **Implantar → Nova implantação → App da Web**, executar como **Eu**, acesso **Qualquer pessoa**. Copie o endereço que termina em `/exec`.
 7. No GitHub: **Settings → Pages → Deploy from a branch → main / (root)**.

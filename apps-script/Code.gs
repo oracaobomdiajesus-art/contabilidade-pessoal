@@ -120,15 +120,45 @@ function instalarMenu_() {
   try { menuContabilidade(); } catch (e) { /* rodando pelo editor: o menu aparece ao recarregar a planilha */ }
 }
 
+/**
+ * PARA DEFINIR A SENHA PELO EDITOR: escreva a senha entre as aspas abaixo, salve, escolha "prepararTudo"
+ * (ou "definirSenhaPeloEditor") e clique em ▶ Executar. Depois APAGUE a senha daqui e salve de novo.
+ */
+const NOVA_SENHA = '';
+
+/** Faz tudo de uma vez pelo editor: cria as abas, copia os dados antigos e grava a senha de NOVA_SENHA. */
+function prepararTudo() {
+  configurarPlanilha();
+  const resumo = migrarDadosAntigos();
+  if (NOVA_SENHA) definirSenhaPeloEditor();
+  const abas = SpreadsheetApp.getActive().getSheets().map(s => s.getName());
+  Logger.log('Abas da planilha: ' + abas.join(', '));
+  Logger.log('Lançamentos: ' + resumo.join(' · '));
+  Logger.log(PropertiesService.getScriptProperties().getProperty('senha') ? 'Senha: definida ✅' : 'Senha: AINDA NÃO definida (preencha NOVA_SENHA)');
+}
+
+function definirSenhaPeloEditor() {
+  const s = String(NOVA_SENHA).trim();
+  if (s.length < 4) throw new Error('Escreva a senha (mínimo 4 caracteres) em NOVA_SENHA, no começo do arquivo, e salve.');
+  gravarSenha_(s);
+  Logger.log('Senha definida ✅ Agora apague a senha de NOVA_SENHA e salve o arquivo.');
+}
+
+function gravarSenha_(s) {
+  const p = PropertiesService.getScriptProperties();
+  p.setProperty('senha', hash_(s));
+  p.setProperty('segredo', Utilities.getUuid()); // troca o segredo: quem estava logado precisa entrar de novo
+}
+
 function definirSenha() {
-  const ui = SpreadsheetApp.getUi();
+  let ui;
+  try { ui = SpreadsheetApp.getUi(); } catch (e) { return definirSenhaPeloEditor(); } // rodando pelo editor
+
   const r = ui.prompt('Senha do site', 'Digite a nova senha (mínimo 4 caracteres):', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
   const s = r.getResponseText().trim();
   if (s.length < 4) return ui.alert('A senha precisa ter pelo menos 4 caracteres.');
-  const p = PropertiesService.getScriptProperties();
-  p.setProperty('senha', hash_(s));
-  p.setProperty('segredo', Utilities.getUuid()); // troca o segredo: quem estava logado precisa entrar de novo
+  gravarSenha_(s);
   ui.alert('Senha definida! Use-a para entrar no site.');
 }
 
