@@ -58,7 +58,11 @@ const MIGRACAO = [
 
 /* ============================== MENU E CONFIGURAÇÃO ============================== */
 
-function onOpen() {
+/**
+ * O menu é criado por um acionador instalável (configurarPlanilha cria), e não por onOpen, para não brigar com
+ * outro onOpen que já exista na planilha (ex.: o menu "📊 Controle por Grupos").
+ */
+function menuContabilidade() {
   SpreadsheetApp.getUi().createMenu('💰 Contabilidade')
     .addItem('Configurar planilha', 'configurarPlanilha')
     .addItem('Definir senha do site', 'definirSenha')
@@ -106,6 +110,14 @@ function configurarPlanilha() {
   }
 
   migrarConferenciaAntiga_();
+  instalarMenu_();
+}
+
+function instalarMenu_() {
+  const ss = SpreadsheetApp.getActive();
+  const tem = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'menuContabilidade');
+  if (!tem) ScriptApp.newTrigger('menuContabilidade').forSpreadsheet(ss).onOpen().create();
+  try { menuContabilidade(); } catch (e) { /* rodando pelo editor: o menu aparece ao recarregar a planilha */ }
 }
 
 function definirSenha() {

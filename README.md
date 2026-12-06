@@ -34,7 +34,8 @@ As abas antigas (Gastos Diarios Lana, Gastos Diários Samu, Diários Doces...) *
 ## Instalação
 
 1. Suba o arquivo `.xlsx` no Google Drive e abra com **Planilhas Google** (Arquivo → Salvar como Planilhas Google).
-2. Na planilha, abra **Extensões → Apps Script**. Apague o conteúdo de `Código.gs` e cole o `apps-script/Code.gs`. Salve.
+2. Na planilha, abra **Extensões → Apps Script**. Clique em **＋ → Script**, dê o nome **Contabilidade** e cole o `apps-script/Code.gs`. Salve.
+   Se a planilha já tiver outros scripts (como o "ocultar.colunas"), deixe-os como estão: este código não usa `onOpen`, então os dois menus convivem.
 3. Escolha a função **configurarPlanilha** e clique em ▶ Executar. Autorize o acesso.
 4. Volte para a planilha e recarregue a página. Vai aparecer o menu **💰 Contabilidade**:
    - **Copiar dados das abas antigas para Lançamentos** (pode rodar de novo sem duplicar).
