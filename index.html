@@ -189,9 +189,13 @@ $('prox').onclick = () => { S.mes = addMes(S.mes, 1); mostrar(); };
 
 function iniciar() {
   api('getInicio', S.token).then(r => {
-    S.ini = r; S.mes = S.mes || r.hoje.slice(0, 7);
-    S.aba = lerLS('aba') || 'lancar';
-    montarNav(); mostrar();
+    S.ini = r; S.aba = lerLS('aba') || 'lancar';
+    if (S.mes) { montarNav(); mostrar(); return; }
+    S.mes = r.hoje.slice(0, 7);
+    // se o mês atual ainda não tem lançamentos, abre no mês mais recente que tem
+    const outro = (r.meses || []).find(m => m !== S.mes);
+    if (!outro) { montarNav(); mostrar(); return; }
+    api('listar', S.mes, S.token).then(l => { if (!l.length && outro < S.mes) S.mes = outro; montarNav(); mostrar(); }).catch(() => {});
   }).catch(() => {});
 }
 function mostrar() {
@@ -287,11 +291,19 @@ function desenharExtrato() {
     if (l.data !== dia) { dia = l.data; html += '<div class="dia">' + br(dia) + ' · ' + diaSemana(dia) + '</div>'; }
     html += itemHtml(l);
   });
-  if (!lista.length) html += '<div class="vazio">Nenhum lançamento em ' + nomeMes(S.mes) + '.</div>';
+  if (!lista.length) html += '<div class="vazio">Nenhum lançamento em ' + nomeMes(S.mes) + '.' + mesesComDados() + '</div>';
   $('conteudo').innerHTML = html;
+  ligarMeses();
   $('conteudo').querySelectorAll('.chip').forEach(b => b.onclick = () => { S.filtroConta = b.dataset.c; desenharExtrato(); });
   $('conteudo').querySelectorAll('.item[data-id]').forEach(el => el.onclick = () => editar(el.dataset.id));
 }
+/** Atalhos para os meses que têm lançamentos (aparecem quando o mês aberto está vazio). */
+function mesesComDados() {
+  const ms = (S.ini.meses || []).filter(m => m !== S.mes && m !== S.ini.hoje.slice(0, 7));
+  return ms.length ? '<div style="margin-top:10px">Meses com lançamentos:</div><div class="chips" style="justify-content:center">' +
+    ms.map(m => '<button class="chip irMes" data-m="' + m + '">' + nomeMes(m) + '</button>').join('') + '</div>' : '';
+}
+function ligarMeses() { $('conteudo').querySelectorAll('.irMes').forEach(b => b.onclick = () => { S.mes = b.dataset.m; mostrar(); }); }
 function editar(id) {
   const l = S.lista.find(x => x.id === id); if (!l) return;
   abrir('<h2>Editar lançamento</h2>' + formLanc(l) +
@@ -342,10 +354,11 @@ function desenharMes(r) {
     ls.map(x => '<tr><td class="tl">' + esc(x.categoria) + '</td><td class="ent">' + (x.entrada ? brl(x.entrada) : '') + '</td><td class="sai">' + (x.saida ? brl(x.saida) : '') + '</td></tr>').join('') +
     '</table></div>' : '';
   html += quadro('Poupança', r.poupanca) + quadro('Transferências entre contas (fora dos totais)', r.fora);
-  if (!r.receitas.length && !r.despesas.length) html += '<div class="vazio">Nada lançado nem projetado em ' + nomeMes(r.mes) + '.</div>';
+  if (!r.receitas.length && !r.despesas.length) html += '<div class="vazio">Nada lançado nem projetado em ' + nomeMes(r.mes) + '.' + mesesComDados() + '</div>';
   html += '<button class="btn sec" id="btOrc">✏️ Editar projetado de ' + nomeMes(r.mes) + '</button>';
   $('conteudo').innerHTML = html;
   $('btOrc').onclick = editarOrcamento;
+  ligarMeses();
 }
 function editarOrcamento() {
   const r = S.resumo;
