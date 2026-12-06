@@ -1,0 +1,606 @@
+/**
+ * CONTABILIDADE PESSOAL · Google Sheets + site (GitHub Pages)
+ *
+ * A planilha é o banco de dados. O site (index.html) chama doPost com { fn, args } e recebe { ok, dados } ou { ok, erro }.
+ *
+ * Abas usadas pelo site:
+ *   Lançamentos   → todas as entradas e saídas (Nubank Alana, Itaú Samuel, Doces, Dinheiro...) num formato só
+ *   Categorias    → coluna A: lista de categorias (a mesma usada na validação da planilha antiga)
+ *   Responsáveis  → coluna A a partir da linha 2: Alana, Izaura, Samuel...
+ *   Contas        → Conta · Responsável · Saldo inicial · Data do saldo inicial
+ *   Orçamento     → Mês (AAAA-MM) · Categoria · Tipo (Receita/Despesa) · Projetado
+ *   Conferência   → Mês (AAAA-MM) · Extrato x Planilha · NFs x Planilha · Obs
+ *   Config        → configurações simples (chave · valor · explicação)
+ *
+ * Instalação: veja o README.md do repositório.
+ */
+
+const ABA = {
+  LANC: 'Lançamentos', CAT: 'Categorias', RESP: 'Responsáveis', CONTAS: 'Contas',
+  ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config',
+};
+
+const CAMPOS = [
+  ['id', 'ID'], ['carimbo', 'Carimbo'], ['data', 'Data'], ['conta', 'Conta'], ['extrato', 'Extrato'],
+  ['entrada', 'Entrada'], ['saida', 'Saída'], ['invest', 'Investimento'], ['resp', 'Responsável'],
+  ['categoria', 'Categoria'], ['descricao', 'Descrição'], ['obs', 'Obs'], ['origem', 'Origem'],
+];
+
+const CAB = {
+  Contas: ['Conta', 'Responsável', 'Saldo inicial', 'Data do saldo inicial'],
+  Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado'],
+  Conferência: ['Mês', 'Extrato x Planilha', 'NFs x Planilha', 'Obs'],
+};
+
+const CONTAS_PADRAO = [
+  ['Nubank Alana', 'Alana', 0, ''],
+  ['Itaú Samuel', 'Samuel', 0, ''],
+  ['Doces', 'Samuel', 0, ''],
+  ['Dinheiro', '', 0, ''],
+];
+
+const CONFIG_PADRAO = [
+  ['Ignorar nos totais', 'Transferencia', 'Categorias que contêm estes textos (separe com ;) não entram em receita/despesa do mês: são só dinheiro mudando de conta.'],
+  ['Palavras de poupança', 'Poupança', 'Categorias que contêm estes textos (separe com ;) aparecem como poupança no resumo do mês.'],
+  ['Conta dos doces', 'Doces', 'Lançamentos desta conta aparecem na tela Doces.'],
+  ['Dias logado', '30', 'Por quantos dias o aparelho fica logado depois de digitar a senha.'],
+];
+
+/** Abas da planilha antiga e como cada coluna vira um lançamento (letra da coluna → campo). */
+const MIGRACAO = [
+  { aba: 'Gastos Diarios Lana', conta: 'Nubank Alana',
+    col: { data: 'C', extrato: 'D', entrada: 'E', saida: 'F', invest: 'G', resp: 'I', categoria: 'J', descricao: 'K', obs: 'L' } },
+  { aba: 'Gastos Diários Samu', conta: 'Itaú Samuel', resp: 'Samuel',
+    col: { data: 'A', extrato: 'B', entrada: 'C', saida: 'D', invest: 'E', resp: 'G', categoria: 'H', descricao: 'I', obs: 'J' } },
+  { aba: 'Diários Doces', conta: 'Doces',
+    col: { data: 'A', extrato: 'D', resp: 'E', categoria: 'F', descricao: 'G', entrada: 'H', saida: 'I', invest: 'J' } },
+];
+
+/* ============================== MENU E CONFIGURAÇÃO ============================== */
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('💰 Contabilidade')
+    .addItem('Configurar planilha', 'configurarPlanilha')
+    .addItem('Definir senha do site', 'definirSenha')
+    .addSeparator()
+    .addItem('Copiar dados das abas antigas para Lançamentos', 'migrarDadosAntigos')
+    .addToUi();
+}
+
+function configurarPlanilha() {
+  const ss = SpreadsheetApp.getActive();
+  const cabecalho = (sh, cab) => sh.getRange(1, 1, 1, cab.length).setValues([cab])
+    .setFontWeight('bold').setBackground('#e6f4ea');
+
+  let sh = ss.getSheetByName(ABA.LANC) || ss.insertSheet(ABA.LANC, 0);
+  if (sh.getLastRow() === 0) {
+    cabecalho(sh, CAMPOS.map(c => c[1]));
+    sh.setFrozenRows(1);
+  }
+  sh.getRange('C:C').setNumberFormat('dd/mm/yyyy');
+  sh.getRange('F:H').setNumberFormat('#,##0.00');
+
+  Object.keys(CAB).forEach(nome => {
+    const s = ss.getSheetByName(nome) || ss.insertSheet(nome);
+    if (s.getLastRow() === 0) { cabecalho(s, CAB[nome]); s.setFrozenRows(1); }
+    if (nome === ABA.ORC || nome === ABA.CONF) s.getRange('A:A').setNumberFormat('@');
+  });
+
+  const contas = ss.getSheetByName(ABA.CONTAS);
+  if (contas.getLastRow() === 1) contas.getRange(2, 1, CONTAS_PADRAO.length, 4).setValues(CONTAS_PADRAO);
+
+  if (!ss.getSheetByName(ABA.CAT)) ss.insertSheet(ABA.CAT).getRange('A1').setValue('Outros');
+  if (!ss.getSheetByName(ABA.RESP)) {
+    const r = ss.insertSheet(ABA.RESP);
+    r.getRange('A1:A4').setValues([['Responsável'], ['Alana'], ['Izaura'], ['Samuel']]);
+  }
+
+  sh = ss.getSheetByName(ABA.CONFIG) || ss.insertSheet(ABA.CONFIG);
+  if (sh.getLastRow() === 0) {
+    sh.getRange('B:B').setNumberFormat('@');
+    cabecalho(sh, ['Configuração', 'Valor', 'Explicação']);
+    sh.getRange(2, 1, CONFIG_PADRAO.length, 3).setValues(CONFIG_PADRAO);
+  } else {
+    const tem = sh.getDataRange().getValues().map(r => String(r[0]).trim());
+    CONFIG_PADRAO.filter(r => tem.indexOf(r[0]) < 0).forEach(r => sh.appendRow(r));
+  }
+
+  migrarConferenciaAntiga_();
+}
+
+function definirSenha() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('Senha do site', 'Digite a nova senha (mínimo 4 caracteres):', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const s = r.getResponseText().trim();
+  if (s.length < 4) return ui.alert('A senha precisa ter pelo menos 4 caracteres.');
+  const p = PropertiesService.getScriptProperties();
+  p.setProperty('senha', hash_(s));
+  p.setProperty('segredo', Utilities.getUuid()); // troca o segredo: quem estava logado precisa entrar de novo
+  ui.alert('Senha definida! Use-a para entrar no site.');
+}
+
+/* ============================== MIGRAÇÃO DAS ABAS ANTIGAS ============================== */
+
+/**
+ * Copia as linhas das abas antigas para Lançamentos. Pode rodar de novo sem duplicar: cada linha copiada
+ * guarda na coluna Origem de onde veio (ex.: "Gastos Diarios Lana!12") e não é copiada outra vez.
+ */
+function migrarDadosAntigos() {
+  configurarPlanilha();
+  const ss = SpreadsheetApp.getActive();
+  const lanc = aba_(ABA.LANC);
+  const jaTem = {};
+  lerLancamentos_().forEach(l => { if (l.origem) jaTem[l.origem] = true; });
+  const novos = [];
+  const resumo = [];
+
+  MIGRACAO.forEach(m => {
+    const sh = ss.getSheetByName(m.aba);
+    if (!sh || sh.getLastRow() < 2) { resumo.push(m.aba + ': aba não encontrada ou vazia'); return; }
+    const v = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+    const pega = (r, k) => m.col[k] ? r[letraParaIndice_(m.col[k])] : '';
+    let n = 0;
+    v.forEach((r, i) => {
+      const origem = m.aba + '!' + (i + 2);
+      if (jaTem[origem]) return;
+      const data = pega(r, 'data');
+      const extrato = String(pega(r, 'extrato') || '').trim();
+      const entrada = num_(pega(r, 'entrada')), saida = num_(pega(r, 'saida')), invest = num_(pega(r, 'invest'));
+      if (!(data instanceof Date)) return;                       // linha sem data: cabeçalho ou anotação
+      if (/^SALDO DO DIA/i.test(extrato)) return;                // linha de saldo do extrato Itaú
+      if (!entrada && !saida && !invest) return;                 // linha sem valor
+      novos.push([
+        Utilities.getUuid().slice(0, 8), new Date(), data, m.conta, extrato,
+        entrada || '', saida || '', invest || '',
+        String(pega(r, 'resp') || m.resp || '').trim(), String(pega(r, 'categoria') || '').trim(),
+        String(pega(r, 'descricao') || '').trim(), String(pega(r, 'obs') || '').trim(), origem,
+      ]);
+      n++;
+    });
+    resumo.push(m.aba + ': ' + n + ' linhas copiadas');
+  });
+
+  if (novos.length) lanc.getRange(lanc.getLastRow() + 1, 1, novos.length, CAMPOS.length).setValues(novos);
+  ordenarLancamentos_();
+  const msg = 'Pronto!\n\n' + resumo.join('\n') + '\n\nAs abas antigas não foram alteradas.';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
+  return resumo;
+}
+
+/** "Conferencia Extrato" (ano · mês por extenso · ok · ok) → aba Conferência (AAAA-MM). */
+function migrarConferenciaAntiga_() {
+  const ss = SpreadsheetApp.getActive();
+  const velha = ss.getSheetByName('Conferencia Extrato');
+  const nova = ss.getSheetByName(ABA.CONF);
+  if (!velha || !nova || nova.getLastRow() > 1) return;
+  const meses = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const linhas = [];
+  velha.getDataRange().getValues().forEach(r => {
+    const ano = Number(r[0]);
+    const mes = meses.indexOf(semAcento_(String(r[1]).trim().toLowerCase()));
+    if (!ano || mes < 0) return;
+    linhas.push([ano + '-' + String(mes + 1).padStart(2, '0'), String(r[2] || '').trim(), String(r[3] || '').trim(), '']);
+  });
+  if (linhas.length) nova.getRange(2, 1, linhas.length, 4).setValues(linhas);
+}
+
+/* ============================== LOGIN ============================== */
+
+function login(senha) {
+  const p = PropertiesService.getScriptProperties();
+  const salva = p.getProperty('senha');
+  if (!salva) throw new Error('A senha ainda não foi definida (na planilha: 💰 Contabilidade > Definir senha do site).');
+  if (hash_(String(senha)) !== salva) throw new Error('Senha incorreta.');
+  const dias = num_(lerConfig_()['Dias logado']) || 30;
+  const validade = Date.now() + dias * 864e5;
+  return validade + '.' + assinatura_(String(validade));
+}
+
+/** Token = "validade.assinatura" (HMAC com um segredo guardado no Apps Script). Não precisa de cache. */
+function exigirLogin_(token) {
+  const partes = String(token || '').split('.');
+  const ok = partes.length === 2 && Number(partes[0]) > Date.now() && partes[1] === assinatura_(partes[0]);
+  if (!ok) throw new Error('LOGIN: entre com a senha novamente.');
+}
+
+function assinatura_(txt) {
+  const p = PropertiesService.getScriptProperties();
+  let segredo = p.getProperty('segredo');
+  if (!segredo) { segredo = Utilities.getUuid(); p.setProperty('segredo', segredo); }
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(txt, segredo)).replace(/=+$/, '');
+}
+
+/* ============================== FUNÇÕES DO SITE ============================== */
+
+/** Listas para os formulários: categorias, contas, responsáveis e o mês atual. */
+function getInicio(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const lanc = lerLancamentos_();
+  // categorias mais usadas primeiro, depois as da aba Categorias
+  const uso = {};
+  lanc.forEach(l => { if (l.categoria) uso[l.categoria] = (uso[l.categoria] || 0) + 1; });
+  const cats = lerCategorias_();
+  Object.keys(uso).forEach(c => { if (cats.indexOf(c) < 0) cats.push(c); });
+  return {
+    hoje: Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    categorias: cats.sort((a, b) => (uso[b] || 0) - (uso[a] || 0) || a.localeCompare(b)),
+    contas: lerContas_().map(c => c.conta),
+    responsaveis: lerResponsaveis_(),
+    meses: mesesComDados_(lanc),
+  };
+}
+
+/** Lançamentos de um mês (AAAA-MM), do mais novo para o mais velho. */
+function listar(mes, token) {
+  exigirLogin_(token);
+  return lerLancamentos_().filter(l => l.data.slice(0, 7) === mes).sort((a, b) => b.data.localeCompare(a.data) || b.carimbo - a.carimbo)
+    .map(publico_);
+}
+
+/** Cria (sem id) ou altera (com id) um lançamento. */
+function salvarLancamento(o, token) {
+  exigirLogin_(token);
+  if (!o || !/^\d{4}-\d{2}-\d{2}$/.test(String(o.data || ''))) throw new Error('Informe a data.');
+  const entrada = num_(o.entrada), saida = num_(o.saida), invest = num_(o.invest);
+  if (!entrada && !saida && !invest) throw new Error('Informe um valor.');
+  if (!String(o.conta || '').trim()) throw new Error('Escolha a conta.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.LANC);
+    const linhaNova = [
+      o.id || Utilities.getUuid().slice(0, 8), new Date(), dataDe_(o.data), String(o.conta).trim(), String(o.extrato || '').trim(),
+      entrada || '', saida || '', invest || '', String(o.resp || '').trim(), String(o.categoria || '').trim(),
+      String(o.descricao || '').trim(), String(o.obs || '').trim(), '',
+    ];
+    if (o.id) {
+      const linha = linhaDoId_(sh, o.id);
+      if (!linha) throw new Error('Lançamento não encontrado (talvez já tenha sido apagado).');
+      linhaNova[CAMPOS.length - 1] = sh.getRange(linha, CAMPOS.length).getValue(); // mantém a origem
+      sh.getRange(linha, 1, 1, CAMPOS.length).setValues([linhaNova]);
+    } else {
+      sh.appendRow(linhaNova);
+    }
+  } finally { lock.releaseLock(); }
+  return o.data.slice(0, 7);
+}
+
+function excluirLancamento(id, token) {
+  exigirLogin_(token);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.LANC);
+    const linha = linhaDoId_(sh, id);
+    if (linha) sh.deleteRow(linha);
+  } finally { lock.releaseLock(); }
+  return true;
+}
+
+/** Resumo do mês: Projetado x Realizado por categoria, totais, poupança e o que ficou fora dos totais. */
+function getMes(mes, token) {
+  exigirLogin_(token);
+  const cfg = lerConfig_();
+  const ignorar = lista_(cfg['Ignorar nos totais']);
+  const poup = lista_(cfg['Palavras de poupança']);
+  const contem = (cat, palavras) => palavras.some(p => semAcento_(cat.toLowerCase()).indexOf(semAcento_(p.toLowerCase())) >= 0);
+
+  const porCat = {};
+  const pega = cat => porCat[cat] = porCat[cat] || { categoria: cat, entrada: 0, saida: 0, invest: 0, projetado: null, tipo: '' };
+  lerLancamentos_().filter(l => l.data.slice(0, 7) === mes).forEach(l => {
+    const x = pega(l.categoria || '(sem categoria)');
+    x.entrada += l.entrada; x.saida += l.saida; x.invest += l.invest;
+  });
+  lerOrcamento_().filter(o => o.mes === mes).forEach(o => {
+    const x = pega(o.categoria);
+    x.projetado = (x.projetado || 0) + o.projetado;
+    x.tipo = o.tipo;
+  });
+
+  const tot = { receitas: 0, despesas: 0, projReceitas: 0, projDespesas: 0, poupEntrada: 0, poupSaida: 0, invest: 0 };
+  const receitas = [], despesas = [], poupanca = [], fora = [];
+  Object.keys(porCat).forEach(k => {
+    const x = porCat[k];
+    ['entrada', 'saida', 'invest'].forEach(c => { x[c] = r2_(x[c]); });
+    if (!x.tipo) x.tipo = x.entrada > x.saida ? 'Receita' : 'Despesa';
+    x.realizado = r2_(x.tipo === 'Receita' ? x.entrada - x.saida : x.saida - x.entrada);
+    tot.invest += x.invest;
+    // transferências entre contas e poupança ficam fora de receitas/despesas, cada uma no seu quadro
+    if (contem(k, ignorar)) { fora.push(x); return; }
+    if (contem(k, poup)) { poupanca.push(x); tot.poupEntrada += x.entrada; tot.poupSaida += x.saida; return; }
+    if (x.tipo === 'Receita') { receitas.push(x); tot.receitas += x.realizado; tot.projReceitas += x.projetado || 0; }
+    else { despesas.push(x); tot.despesas += x.realizado; tot.projDespesas += x.projetado || 0; }
+  });
+  const ord = (a, b) => b.realizado - a.realizado;
+  const mov = (a, b) => (b.entrada + b.saida) - (a.entrada + a.saida);
+  tot.saldo = tot.receitas - tot.despesas;
+  tot.projSaldo = tot.projReceitas - tot.projDespesas;
+  Object.keys(tot).forEach(k => { tot[k] = r2_(tot[k]); });
+  return { mes, receitas: receitas.sort(ord), despesas: despesas.sort(ord), poupanca: poupanca.sort(mov), fora: fora.sort(mov), tot,
+    anteriores: mesesComOrcamento_(mes) };
+}
+
+/** Grava o Projetado do mês. linhas: [{categoria, tipo, projetado}] (substitui o orçamento daquele mês). */
+function salvarOrcamento(mes, linhas, token) {
+  exigirLogin_(token);
+  if (!/^\d{4}-\d{2}$/.test(String(mes))) throw new Error('Mês inválido.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.ORC);
+    apagarLinhas_(sh, r => mesStr_(r[0]) === mes);
+    const novas = (linhas || []).filter(l => l.categoria && num_(l.projetado))
+      .map(l => [mes, String(l.categoria).trim(), l.tipo === 'Receita' ? 'Receita' : 'Despesa', num_(l.projetado)]);
+    if (novas.length) sh.getRange(sh.getLastRow() + 1, 1, novas.length, 4).setNumberFormat('@').setValues(novas);
+    if (novas.length) sh.getRange(sh.getLastRow() - novas.length + 1, 4, novas.length, 1).setNumberFormat('#,##0.00');
+  } finally { lock.releaseLock(); }
+  return getMes(mes, token);
+}
+
+/** Copia o Projetado de outro mês para este (sem apagar o que já existe neste mês). */
+function copiarOrcamento(de, para, token) {
+  exigirLogin_(token);
+  const atual = lerOrcamento_().filter(o => o.mes === para);
+  const tem = {};
+  atual.forEach(o => { tem[o.categoria] = true; });
+  const linhas = atual.concat(lerOrcamento_().filter(o => o.mes === de && !tem[o.categoria]));
+  return salvarOrcamento(para, linhas, token);
+}
+
+/** Saldo de cada conta (saldo inicial + entradas − saídas desde a data do saldo inicial) e de cada responsável. */
+function getSaldos(token) {
+  exigirLogin_(token);
+  const lanc = lerLancamentos_();
+  const contas = lerContas_().map(c => {
+    const ls = lanc.filter(l => l.conta === c.conta && (!c.desde || l.data >= c.desde));
+    const entrada = soma_(ls, 'entrada'), saida = soma_(ls, 'saida'), invest = soma_(ls, 'invest');
+    return { conta: c.conta, resp: c.resp, inicial: c.inicial, desde: c.desde, entrada, saida, invest, saldo: r2_(c.inicial + entrada - saida),
+      ultimo: ls.reduce((m, l) => l.data > m ? l.data : m, '') };
+  });
+  const porResp = {};
+  lanc.forEach(l => {
+    const k = l.resp || '(sem responsável)';
+    const x = porResp[k] = porResp[k] || { resp: k, entrada: 0, saida: 0, invest: 0 };
+    x.entrada += l.entrada; x.saida += l.saida; x.invest += l.invest;
+  });
+  const resp = Object.keys(porResp).map(k => { const x = porResp[k]; return { resp: k, entrada: r2_(x.entrada), saida: r2_(x.saida), invest: r2_(x.invest), saldo: r2_(x.entrada - x.saida) }; })
+    .sort((a, b) => a.resp.localeCompare(b.resp));
+  return { contas, resp };
+}
+
+/** Doces: custos e vendas por classificação, por mês (mes = AAAA-MM) ou no total (mes vazio). */
+function getDoces(mes, token) {
+  exigirLogin_(token);
+  const conta = String(lerConfig_()['Conta dos doces'] || 'Doces');
+  const ls = lerLancamentos_().filter(l => l.conta === conta);
+  const doMes = mes ? ls.filter(l => l.data.slice(0, 7) === mes) : ls;
+  const porCat = {};
+  doMes.forEach(l => {
+    const k = l.categoria || '(sem classificação)';
+    const x = porCat[k] = porCat[k] || { categoria: k, entrada: 0, saida: 0 };
+    x.entrada += l.entrada; x.saida += l.saida;
+  });
+  const porMes = {};
+  ls.forEach(l => {
+    const k = l.data.slice(0, 7);
+    const x = porMes[k] = porMes[k] || { mes: k, entrada: 0, saida: 0 };
+    x.entrada += l.entrada; x.saida += l.saida;
+  });
+  return {
+    mes, entrada: soma_(doMes, 'entrada'), saida: soma_(doMes, 'saida'),
+    categorias: Object.keys(porCat).map(k => ({ categoria: k, entrada: r2_(porCat[k].entrada), saida: r2_(porCat[k].saida) })).sort((a, b) => (b.saida + b.entrada) - (a.saida + a.entrada)),
+    meses: Object.keys(porMes).sort().reverse().map(k => ({ mes: k, entrada: r2_(porMes[k].entrada), saida: r2_(porMes[k].saida) })),
+    lancamentos: doMes.sort((a, b) => b.data.localeCompare(a.data)).map(publico_),
+  };
+}
+
+/** Conferência dos meses: extrato x planilha e notas fiscais x planilha. */
+function getConferencia(token) {
+  exigirLogin_(token);
+  const lanc = lerLancamentos_();
+  const conf = {};
+  linhas_(ABA.CONF).forEach(r => { const m = mesStr_(r[0]); if (m) conf[m] = { extrato: String(r[1] || ''), nfs: String(r[2] || ''), obs: String(r[3] || '') }; });
+  const meses = mesesComDados_(lanc);
+  Object.keys(conf).forEach(m => { if (meses.indexOf(m) < 0) meses.push(m); });
+  return meses.sort().reverse().map(m => Object.assign({ mes: m, extrato: '', nfs: '', obs: '',
+    n: lanc.filter(l => l.data.slice(0, 7) === m).length }, conf[m] || {}));
+}
+
+function marcarConferencia(mes, campo, valor, token) {
+  exigirLogin_(token);
+  const col = { extrato: 2, nfs: 3, obs: 4 }[campo];
+  if (!col || !/^\d{4}-\d{2}$/.test(String(mes))) throw new Error('Dados inválidos.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.CONF);
+    const v = sh.getDataRange().getValues();
+    let linha = v.findIndex((r, i) => i > 0 && mesStr_(r[0]) === mes) + 1;
+    if (linha < 2) { linha = sh.getLastRow() + 1; sh.getRange(linha, 1).setNumberFormat('@').setValue(mes); }
+    sh.getRange(linha, col).setValue(String(valor || ''));
+  } finally { lock.releaseLock(); }
+  return getConferencia(token);
+}
+
+/* ============================== API PARA O SITE ============================== */
+
+const API_SITE = {
+  login, getInicio, listar, salvarLancamento, excluirLancamento, getMes, salvarOrcamento, copiarOrcamento,
+  getSaldos, getDoces, getConferencia, marcarConferencia,
+};
+
+function doPost(e) {
+  let saida;
+  try {
+    const req = JSON.parse(e.postData.contents);
+    const fn = API_SITE[req.fn];
+    if (typeof fn !== 'function') throw new Error('Função não permitida: ' + req.fn);
+    const dados = fn.apply(null, req.args || []);
+    saida = { ok: true, dados: dados === undefined ? null : dados };
+  } catch (err) {
+    saida = { ok: false, erro: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(saida)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService.createTextOutput('API da Contabilidade Pessoal funcionando. Use o site para acessar.');
+}
+
+/* ============================== LEITURA ============================== */
+
+function garantirEstrutura_() {
+  const ss = SpreadsheetApp.getActive();
+  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+}
+
+function aba_(nome) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+  if (!sh) throw new Error('Aba "' + nome + '" não encontrada. Rode 💰 Contabilidade > Configurar planilha.');
+  return sh;
+}
+
+function linhas_(nome) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(sh.getLastColumn(), 1)).getValues();
+}
+
+function lerLancamentos_() {
+  const sh = aba_(ABA.LANC);
+  if (sh.getLastRow() < 2) return [];
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const idx = CAMPOS.map(c => cab.indexOf(c[1]));
+  return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().map(r => {
+    const l = {};
+    CAMPOS.forEach((c, i) => { l[c[0]] = idx[i] >= 0 ? r[idx[i]] : ''; });
+    l.id = String(l.id || '');
+    l.carimbo = l.carimbo instanceof Date ? l.carimbo.getTime() : 0;
+    l.data = l.data instanceof Date ? Utilities.formatDate(l.data, tz, 'yyyy-MM-dd') : dataTexto_(l.data);
+    l.entrada = num_(l.entrada); l.saida = num_(l.saida); l.invest = num_(l.invest);
+    ['conta', 'extrato', 'resp', 'categoria', 'descricao', 'obs', 'origem'].forEach(k => { l[k] = String(l[k] || '').trim(); });
+    return l;
+  }).filter(l => l.id && l.data);
+}
+
+function publico_(l) {
+  return { id: l.id, data: l.data, conta: l.conta, extrato: l.extrato, entrada: l.entrada, saida: l.saida, invest: l.invest,
+    resp: l.resp, categoria: l.categoria, descricao: l.descricao, obs: l.obs };
+}
+
+function lerCategorias_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ABA.CAT);
+  if (!sh || sh.getLastRow() < 1) return [];
+  const fora = ['total', 'total despesas', 'saldo final', 'categoria'];
+  const vistos = {};
+  return sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(r => String(r[0]).trim())
+    .filter(c => c && fora.indexOf(c.toLowerCase()) < 0 && !vistos[c] && (vistos[c] = true));
+}
+
+function lerResponsaveis_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ABA.RESP);
+  if (!sh) return [];
+  return sh.getDataRange().getValues().map(r => String(r[0]).trim()).filter(x => x && x !== 'Responsável');
+}
+
+function lerContas_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  return linhas_(ABA.CONTAS).filter(r => String(r[0]).trim()).map(r => ({
+    conta: String(r[0]).trim(), resp: String(r[1] || '').trim(), inicial: num_(r[2]),
+    desde: r[3] instanceof Date ? Utilities.formatDate(r[3], tz, 'yyyy-MM-dd') : dataTexto_(r[3]),
+  }));
+}
+
+function lerOrcamento_() {
+  return linhas_(ABA.ORC).map(r => ({ mes: mesStr_(r[0]), categoria: String(r[1] || '').trim(), tipo: String(r[2] || '').trim(), projetado: num_(r[3]) }))
+    .filter(o => o.mes && o.categoria);
+}
+
+function lerConfig_() {
+  const m = {};
+  CONFIG_PADRAO.forEach(r => { m[r[0]] = r[1]; });
+  linhas_(ABA.CONFIG).forEach(r => { if (String(r[0]).trim()) m[String(r[0]).trim()] = String(r[1]); });
+  return m;
+}
+
+function mesesComDados_(lanc) {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const m = {};
+  m[Utilities.formatDate(new Date(), tz, 'yyyy-MM')] = true;
+  lanc.forEach(l => { m[l.data.slice(0, 7)] = true; });
+  return Object.keys(m).sort().reverse();
+}
+
+function mesesComOrcamento_(exceto) {
+  const m = {};
+  lerOrcamento_().forEach(o => { if (o.mes !== exceto) m[o.mes] = true; });
+  return Object.keys(m).sort().reverse();
+}
+
+/* ============================== ESCRITA ============================== */
+
+function linhaDoId_(sh, id) {
+  if (sh.getLastRow() < 2) return 0;
+  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
+  const i = ids.indexOf(String(id));
+  return i < 0 ? 0 : i + 2;
+}
+
+function apagarLinhas_(sh, teste) {
+  if (sh.getLastRow() < 2) return;
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+  for (let i = v.length - 1; i >= 0; i--) if (teste(v[i])) sh.deleteRow(i + 2);
+}
+
+/** Lançamentos em ordem de data (mais novo em cima), como nas abas antigas. */
+function ordenarLancamentos_() {
+  const sh = aba_(ABA.LANC);
+  if (sh.getLastRow() > 2) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).sort([{ column: 3, ascending: false }, { column: 2, ascending: false }]);
+}
+
+/* ============================== UTILIDADES ============================== */
+
+/** Aceita número, "1.234,56", "250.00", "R$ 12,90". */
+function num_(v) {
+  if (typeof v === 'number') return isNaN(v) ? 0 : Math.round(v * 100) / 100;
+  let s = String(v == null ? '' : v).replace(/R\$|\s/g, '');
+  if (!s) return 0;
+  if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return isNaN(n) ? 0 : Math.round(n * 100) / 100;
+}
+
+function soma_(ls, k) { return r2_(ls.reduce((s, l) => s + l[k], 0)); }
+
+function r2_(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+function dataDe_(s) { const p = String(s).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); }
+
+function dataTexto_(v) {
+  const s = String(v || '').trim();
+  const br = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (br) return br[3] + '-' + br[2].padStart(2, '0') + '-' + br[1].padStart(2, '0');
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
+}
+
+function mesStr_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM');
+  const s = String(v || '').trim();
+  const br = s.match(/^(\d{1,2})\/(\d{4})$/);
+  if (br) return br[2] + '-' + br[1].padStart(2, '0');
+  return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : '';
+}
+
+function letraParaIndice_(l) { return l.toUpperCase().split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1; }
+
+function lista_(txt) { return String(txt || '').split(/[;\n]/).map(s => s.trim()).filter(Boolean); }
+
+function semAcento_(s) { return String(s).normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+function hash_(s) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
+}

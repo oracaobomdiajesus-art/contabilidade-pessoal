@@ -1,0 +1,54 @@
+# Contabilidade Pessoal
+
+Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo modelo do Tarefas de Casa:
+
+- **Planilha Google**: é o banco de dados. Tudo fica na aba **Lançamentos**.
+- **Apps Script** (`apps-script/Code.gs`): colado na planilha e publicado como App da Web. Lê e grava as abas.
+- **Site** (`index.html`): uma página só, feita para o celular, publicada no GitHub Pages. Pede senha.
+
+## Telas
+
+| Tela | O que faz |
+|---|---|
+| ➕ Lançar | Saída, entrada ou investimento: valor, data, conta, categoria, descrição, responsável, texto do extrato e observação. |
+| 📋 Extrato | Lançamentos do mês, por dia, com filtro por conta. Toque num lançamento para editar ou apagar. |
+| 📊 Mês | Receitas e despesas do mês, Projetado x Realizado por categoria, poupança e transferências. Botão para editar o projetado ou copiar de outro mês. |
+| 🏦 Saldos | Saldo de cada conta (saldo inicial + entradas − saídas) e totais por responsável. |
+| 🍫 Doces | Custos e vendas da conta Doces por classificação e mês a mês. |
+| ✅ Conferência | Marca os meses conferidos (extrato x planilha e notas x planilha). |
+
+## Abas da planilha
+
+| Aba | Colunas |
+|---|---|
+| Lançamentos | ID · Carimbo · Data · Conta · Extrato · Entrada · Saída · Investimento · Responsável · Categoria · Descrição · Obs · Origem |
+| Categorias | Coluna A: a lista de categorias (a mesma da planilha antiga) |
+| Responsáveis | Coluna A: Alana, Izaura, Samuel... |
+| Contas | Conta · Responsável · Saldo inicial · Data do saldo inicial |
+| Orçamento | Mês (AAAA-MM) · Categoria · Tipo (Receita/Despesa) · Projetado |
+| Conferência | Mês (AAAA-MM) · Extrato x Planilha · NFs x Planilha · Obs |
+| Config | Ignorar nos totais · Palavras de poupança · Conta dos doces · Dias logado |
+
+As abas antigas (Gastos Diarios Lana, Gastos Diários Samu, Diários Doces...) **não são alteradas**: ficam como arquivo.
+
+## Instalação
+
+1. Suba o arquivo `.xlsx` no Google Drive e abra com **Planilhas Google** (Arquivo → Salvar como Planilhas Google).
+2. Na planilha, abra **Extensões → Apps Script**. Apague o conteúdo de `Código.gs` e cole o `apps-script/Code.gs`. Salve.
+3. Escolha a função **configurarPlanilha** e clique em ▶ Executar. Autorize o acesso.
+4. Volte para a planilha e recarregue a página. Vai aparecer o menu **💰 Contabilidade**:
+   - **Copiar dados das abas antigas para Lançamentos** (pode rodar de novo sem duplicar).
+   - **Definir senha do site**.
+5. Na aba **Contas**, preencha o **Saldo inicial** e a **Data do saldo inicial** de cada conta, para o saldo bater com o banco.
+6. No Apps Script: **Implantar → Nova implantação → App da Web**, executar como **Eu**, acesso **Qualquer pessoa**. Copie o endereço que termina em `/exec`.
+7. No GitHub: **Settings → Pages → Deploy from a branch → main / (root)**.
+8. Abra o site, cole o endereço do App da Web (fica salvo no aparelho) e entre com a senha.
+   Para não precisar colar em cada aparelho, coloque o endereço em `API_URL_PADRAO`, no começo do `<script>` do `index.html`.
+
+Quando mudar o `Code.gs`, faça **Implantar → Gerenciar implantações → ✏️ → Nova versão** para o site pegar a mudança sem trocar o endereço.
+
+## Segurança
+
+- Todas as funções do site exigem login. A senha fica guardada só como hash nas propriedades do Apps Script.
+- O login vale por 30 dias no aparelho (muda na aba Config, "Dias logado"). Trocar a senha desloga todos os aparelhos.
+- Só as funções da lista `API_SITE` no `Code.gs` podem ser chamadas pelo site.
