@@ -467,11 +467,114 @@ function marcarConferencia(mes, campo, valor, token) {
   return getConferencia(token);
 }
 
+/* ============================== CADASTROS (categorias, responsáveis, contas) ============================== */
+
+function getCadastros(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const uso = {};
+  lerLancamentos_().forEach(l => { if (l.categoria) uso[l.categoria] = (uso[l.categoria] || 0) + 1; });
+  return {
+    categorias: lerCategorias_().map(c => ({ nome: c, uso: uso[c] || 0 })),
+    semCadastro: Object.keys(uso).filter(c => lerCategorias_().indexOf(c) < 0).sort(),
+    responsaveis: lerResponsaveis_(),
+    contas: lerContas_(),
+  };
+}
+
+/** Acrescenta uma categoria à aba Categorias (em ordem alfabética). */
+function adicionarCategoria(nome, token) {
+  exigirLogin_(token);
+  nome = String(nome || '').trim();
+  if (!nome) throw new Error('Digite o nome da categoria.');
+  const lista = lerCategorias_();
+  if (lista.some(c => c.toLowerCase() === nome.toLowerCase())) throw new Error('A categoria "' + nome + '" já existe.');
+  gravarColuna_(ABA.CAT, lista.concat([nome]).sort((a, b) => a.localeCompare(b)), false);
+  return getCadastros(token);
+}
+
+/** Renomeia a categoria na aba Categorias e também em todos os lançamentos e no projetado. */
+function renomearCategoria(de, para, token) {
+  exigirLogin_(token);
+  para = String(para || '').trim();
+  if (!para) throw new Error('Digite o novo nome.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const lista = lerCategorias_().map(c => c === de ? para : c);
+    if (lista.indexOf(para) < 0) lista.push(para);
+    gravarColuna_(ABA.CAT, lista.filter((c, i) => lista.indexOf(c) === i).sort((a, b) => a.localeCompare(b)), false);
+    trocarValor_(ABA.LANC, CAMPOS.findIndex(c => c[0] === 'categoria') + 1, de, para);
+    trocarValor_(ABA.ORC, 2, de, para);
+  } finally { lock.releaseLock(); }
+  return getCadastros(token);
+}
+
+/** Tira a categoria da lista (os lançamentos antigos continuam com ela). */
+function removerCategoria(nome, token) {
+  exigirLogin_(token);
+  gravarColuna_(ABA.CAT, lerCategorias_().filter(c => c !== nome), false);
+  return getCadastros(token);
+}
+
+function salvarResponsaveis(lista, token) {
+  exigirLogin_(token);
+  const vistos = {};
+  lista = (lista || []).map(x => String(x || '').trim()).filter(x => x && !vistos[x] && (vistos[x] = true));
+  gravarColuna_(ABA.RESP, lista, 'Responsável');
+  return getCadastros(token);
+}
+
+/** contas: [{conta, resp, inicial, desde}] — substitui a aba Contas. Renomear conta também troca nos lançamentos. */
+function salvarContas(contas, renomes, token) {
+  exigirLogin_(token);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.CONTAS);
+    const linhas = (contas || []).filter(c => String(c.conta || '').trim()).map(c => [
+      String(c.conta).trim(), String(c.resp || '').trim(), num_(c.inicial),
+      /^\d{4}-\d{2}-\d{2}$/.test(String(c.desde || '')) ? dataDe_(c.desde) : '',
+    ]);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+    if (linhas.length) {
+      sh.getRange(2, 1, linhas.length, 4).setValues(linhas);
+      sh.getRange(2, 3, linhas.length, 1).setNumberFormat('#,##0.00');
+      sh.getRange(2, 4, linhas.length, 1).setNumberFormat('dd/mm/yyyy');
+    }
+    Object.keys(renomes || {}).forEach(de => {
+      if (renomes[de] && renomes[de] !== de) trocarValor_(ABA.LANC, CAMPOS.findIndex(c => c[0] === 'conta') + 1, de, renomes[de]);
+    });
+  } finally { lock.releaseLock(); }
+  return getCadastros(token);
+}
+
+/** Escreve uma lista na coluna A da aba (com cabeçalho na linha 1 se "cabecalho" for um texto). */
+function gravarColuna_(nome, lista, cabecalho) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(nome) || SpreadsheetApp.getActive().insertSheet(nome);
+  const ini = cabecalho ? 2 : 1;
+  const n = Math.max(sh.getLastRow(), 1);
+  sh.getRange(1, 1, n, 1).clearContent();
+  if (cabecalho) sh.getRange(1, 1).setValue(cabecalho).setFontWeight('bold');
+  if (lista.length) sh.getRange(ini, 1, lista.length, 1).setNumberFormat('@').setValues(lista.map(x => [x]));
+}
+
+function trocarValor_(nome, col, de, para) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+  if (!sh || sh.getLastRow() < 2 || col < 1) return;
+  const r = sh.getRange(2, col, sh.getLastRow() - 1, 1);
+  const v = r.getValues();
+  let mudou = false;
+  v.forEach(x => { if (String(x[0]).trim() === de) { x[0] = para; mudou = true; } });
+  if (mudou) r.setValues(v);
+}
+
 /* ============================== API PARA O SITE ============================== */
 
 const API_SITE = {
   login, getInicio, listar, salvarLancamento, excluirLancamento, getMes, salvarOrcamento, copiarOrcamento,
   getSaldos, getDoces, getConferencia, marcarConferencia,
+  getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
 };
 
 function doPost(e) {

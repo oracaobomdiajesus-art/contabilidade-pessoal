@@ -16,6 +16,7 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 | 🏦 Saldos | Saldo de cada conta (saldo inicial + entradas − saídas) e totais por responsável. |
 | 🍫 Doces | Custos e vendas da conta Doces por classificação e mês a mês. |
 | ✅ Conferência | Marca os meses conferidos (extrato x planilha e notas x planilha). |
+| ⚙️ Cadastros | Acrescenta, renomeia e tira categorias; acrescenta e tira responsáveis; cria, renomeia e apaga contas e define o saldo inicial. |
 
 ## Abas da planilha
 

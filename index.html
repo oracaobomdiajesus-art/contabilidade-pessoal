@@ -111,7 +111,7 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência']];
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
 const S = { aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
@@ -179,10 +179,10 @@ function montarNav() {
 }
 function cabecalho() {
   $('cab').hidden = false;
-  const semMes = S.aba === 'lancar' || S.aba === 'saldos' || S.aba === 'conf';
+  const semMes = ['lancar', 'saldos', 'conf', 'cad'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
   $('titulo').textContent = semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
-  $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos' }[S.aba];
+  $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas' }[S.aba];
 }
 $('ant').onclick = () => { S.mes = addMes(S.mes, -1); mostrar(); };
 $('prox').onclick = () => { S.mes = addMes(S.mes, 1); mostrar(); };
@@ -200,7 +200,7 @@ function iniciar() {
 }
 function mostrar() {
   cabecalho();
-  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf })[S.aba]();
+  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad })[S.aba]();
 }
 
 /* ---------------- lançar / editar ---------------- */
@@ -434,6 +434,83 @@ function desenharConf(lista) {
       '<span style="width:70px;text-align:center"><button class="ok' + (okSim(x.nfs) ? ' sim' : '') + '" data-m="' + x.mes + '" data-c="nfs" data-v="' + (okSim(x.nfs) ? '' : 'ok') + '">' + (okSim(x.nfs) ? '✓ ok' : '—') + '</button></span></div>').join('') + '</div>';
   $('conteudo').querySelectorAll('button.ok').forEach(b => b.onclick = () =>
     api('marcarConferencia', b.dataset.m, b.dataset.c, b.dataset.v, S.token).then(desenharConf).catch(() => {}));
+}
+
+/* ---------------- cadastros ---------------- */
+function telaCad() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  api('getCadastros', S.token).then(desenharCad).catch(() => {});
+}
+/** Depois de mudar um cadastro, atualiza as listas usadas no formulário de lançamento. */
+function atualizarListas(r) {
+  const extras = S.ini.categorias.filter(c => !r.categorias.some(x => x.nome === c));
+  S.ini.categorias = r.categorias.map(c => c.nome).concat(extras);
+  S.ini.responsaveis = r.responsaveis.slice();
+  S.ini.contas = r.contas.map(c => c.conta);
+}
+function desenharCad(r) {
+  if (S.aba !== 'cad') return;
+  S.cad = r; atualizarListas(r);
+  const filtro = (S.filtroCat || '').toLowerCase();
+  const cats = r.categorias.filter(c => !filtro || c.nome.toLowerCase().indexOf(filtro) >= 0);
+  let html = '<h3>Categorias (' + r.categorias.length + ')</h3><div class="card">' +
+    '<label class="c" for="novaCat">Nova categoria</label><div class="grade2" style="grid-template-columns:1fr auto">' +
+    '<input id="novaCat" placeholder="Ex.: Mercado - Alana"><button class="btn ve" style="margin:0;padding:0 16px" id="btNovaCat">Adicionar</button></div>' +
+    '<label class="c" for="buscaCat">Procurar</label><input id="buscaCat" value="' + esc(S.filtroCat || '') + '" placeholder="Digite parte do nome">' +
+    '<div id="listaCats" style="margin-top:6px">' + cats.map(c =>
+      '<div class="linha"><span style="flex:1">' + esc(c.nome) + (c.uso ? ' <small style="color:#6b7280">· ' + c.uso + ' lanç.</small>' : '') + '</span>' +
+      '<button class="chip renCat" data-n="' + esc(c.nome) + '">✏️</button><button class="chip remCat" data-n="' + esc(c.nome) + '">🗑️</button></div>').join('') +
+    (cats.length ? '' : '<div class="vazio">Nenhuma categoria encontrada.</div>') + '</div></div>';
+  if (r.semCadastro.length) html += '<div class="aviso">Usadas em lançamentos mas fora da lista: ' + r.semCadastro.map(c =>
+    '<button class="chip addCat" data-n="' + esc(c) + '" style="margin:3px 2px">+ ' + esc(c) + '</button>').join('') + '</div>';
+
+  html += '<h3>Responsáveis</h3><div class="card"><div id="listaResp">' + r.responsaveis.map(x =>
+    '<div class="linha"><span>' + esc(x) + '</span><button class="chip remResp" data-n="' + esc(x) + '">🗑️</button></div>').join('') + '</div>' +
+    '<div class="grade2" style="grid-template-columns:1fr auto;margin-top:8px"><input id="novoResp" placeholder="Nome"><button class="btn ve" style="margin:0;padding:0 16px" id="btNovoResp">Adicionar</button></div></div>';
+
+  html += '<h3>Contas</h3><p style="color:#6b7280;font-size:14px;margin:0 2px 6px">O saldo inicial é o saldo do banco na data informada. Os lançamentos a partir dessa data entram no saldo.</p>' +
+    '<div id="listaContas">' + r.contas.map(contaHtml).join('') + '</div>' +
+    '<button class="btn sec" id="btNovaConta">+ Conta</button><button class="btn ve" id="btSalvarContas">Salvar contas</button>';
+  $('conteudo').innerHTML = html;
+
+  $('btNovaCat').onclick = () => { const n = $('novaCat').value.trim(); if (!n) return toast('Digite o nome.'); api('adicionarCategoria', n, S.token).then(x => { toast('✅ Categoria adicionada'); S.filtroCat = ''; desenharCad(x); }).catch(() => {}); };
+  $('novaCat').onkeydown = e => { if (e.key === 'Enter') $('btNovaCat').click(); };
+  $('buscaCat').oninput = e => { S.filtroCat = e.target.value; const pos = e.target.selectionStart; desenharCad(S.cad); const b = $('buscaCat'); b.focus(); b.setSelectionRange(pos, pos); };
+  document.querySelectorAll('.addCat').forEach(b => b.onclick = () => api('adicionarCategoria', b.dataset.n, S.token).then(desenharCad).catch(() => {}));
+  document.querySelectorAll('.renCat').forEach(b => b.onclick = () => {
+    const de = b.dataset.n;
+    abrir('<h2>Renomear categoria</h2><p style="margin:0;color:#6b7280;font-size:14px">Os lançamentos e o projetado com "' + esc(de) + '" também mudam para o nome novo.</p>' +
+      '<label class="c" for="nomeNovo">Novo nome</label><input id="nomeNovo" value="' + esc(de) + '"><button class="btn ve" id="btRen">Salvar</button>');
+    $('btRen').onclick = () => api('renomearCategoria', de, $('nomeNovo').value, S.token).then(x => { fechar(); toast('✅ Renomeada'); desenharCad(x); }).catch(() => {});
+  });
+  document.querySelectorAll('.remCat').forEach(b => b.onclick = () => {
+    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Apagar?'; return; }
+    api('removerCategoria', b.dataset.n, S.token).then(x => { toast('Categoria tirada da lista'); desenharCad(x); }).catch(() => {});
+  });
+  $('btNovoResp').onclick = () => { const n = $('novoResp').value.trim(); if (!n) return toast('Digite o nome.'); api('salvarResponsaveis', r.responsaveis.concat([n]), S.token).then(desenharCad).catch(() => {}); };
+  document.querySelectorAll('.remResp').forEach(b => b.onclick = () => {
+    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Apagar?'; return; }
+    api('salvarResponsaveis', r.responsaveis.filter(x => x !== b.dataset.n), S.token).then(desenharCad).catch(() => {});
+  });
+  $('btNovaConta').onclick = () => $('listaContas').insertAdjacentHTML('beforeend', contaHtml({ conta: '', resp: '', inicial: 0, desde: '' }));
+  $('btSalvarContas').onclick = () => {
+    const renomes = {};
+    const contas = [...document.querySelectorAll('.contaCard')].filter(d => !d.dataset.apagar).map(d => {
+      const c = { conta: d.querySelector('.cNome').value.trim(), resp: d.querySelector('.cResp').value, inicial: numero(d.querySelector('.cIni').value), desde: d.querySelector('.cDesde').value };
+      if (d.dataset.orig && c.conta && c.conta !== d.dataset.orig) renomes[d.dataset.orig] = c.conta;
+      return c;
+    });
+    api('salvarContas', contas, renomes, S.token).then(x => { toast('✅ Contas salvas'); desenharCad(x); }).catch(() => {});
+  };
+}
+function contaHtml(c) {
+  const resps = S.ini.responsaveis.slice(); if (c.resp && resps.indexOf(c.resp) < 0) resps.push(c.resp);
+  return '<div class="card contaCard" data-orig="' + esc(c.conta) + '">' +
+    '<div class="grade2"><div><label class="c">Conta</label><input class="cNome" value="' + esc(c.conta) + '" placeholder="Ex.: Nubank Alana"></div>' +
+    '<div><label class="c">Responsável</label><select class="cResp"><option value="">—</option>' + resps.map(x => '<option' + (x === c.resp ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+    '<div class="grade2"><div><label class="c">Saldo inicial (R$)</label><input class="cIni" inputmode="decimal" value="' + esc(valorTxt(c.inicial)) + '" placeholder="0,00"></div>' +
+    '<div><label class="c">Data do saldo inicial</label><input class="cDesde" type="date" value="' + esc(c.desde || '') + '"></div></div>' +
+    '<button class="chip" style="margin-top:8px" onclick="const d=this.closest(\'.contaCard\');d.dataset.apagar=1;d.style.opacity=.4;this.textContent=\'Vai ser apagada ao salvar\'">🗑️ Apagar conta</button></div>';
 }
 
 /* ---------------- início ---------------- */
