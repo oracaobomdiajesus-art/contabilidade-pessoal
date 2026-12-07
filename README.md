@@ -63,3 +63,9 @@ Quando mudar o `Code.gs`, faça **Implantar → Gerenciar implantações → ✏
 - Todas as funções do site exigem login. A senha fica guardada só como hash nas propriedades do Apps Script.
 - O login vale por 30 dias no aparelho (muda na aba Config, "Dias logado"). Trocar a senha desloga todos os aparelhos.
 - Só as funções da lista `API_SITE` no `Code.gs` podem ser chamadas pelo site.
+
+## Publicação no Cloudflare
+
+O site é publicado como Worker com arquivos estáticos (`wrangler.jsonc`). Só o `index.html` vai para o ar;
+o `.assetsignore` deixa de fora o Apps Script, este README e a configuração. Com o repositório ligado ao
+Cloudflare (Workers & Pages → Importar repositório), cada envio para a branch `main` publica o site de novo.
