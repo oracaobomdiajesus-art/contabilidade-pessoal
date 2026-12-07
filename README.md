@@ -15,6 +15,7 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 | 📊 Mês | Receitas e despesas do mês, gráfico de pizza das despesas, Projetado x Realizado por categoria, poupança e transferências. Botão para editar o projetado ou copiar de outro mês. |
 | 💰 Créditos | Crédito (direito de uso) de cada categoria com planejado: o que sobra fica guardado para ela nos meses seguintes; gastar a mais diminui. Dá para passar crédito de uma categoria para outra (fica registrado na aba Créditos). |
 | 📅 Ano | Gastos de cada mês do ano (gráfico), média por categoria e perspectiva de gastos do ano. Botão para usar a média como planejado dos meses futuros. |
+| 🛒 Preços | Comparativo de preços: anote item, marca, loja, quantidade e unidade (g, kg, ml, L, un, maço, pacote, dúzia), preço e se estava em promoção. Mostra o preço por kg/litro/unidade, média cheia e em promoção, loja e dia da semana mais baratos, dias de promoção de cada loja e quanto tempo o item dura em casa (pelo campo "Dura (dias)" ou pelo intervalo entre compras), com custo por dia e por mês. |
 | 🏦 Saldos | Saldo de cada conta (saldo inicial + entradas − saídas) e totais por responsável. |
 | 🍫 Doces | Custos e vendas da conta Doces por classificação e mês a mês. |
 | ✅ Conferência | Marca os meses conferidos (extrato x planilha e notas x planilha). |
@@ -31,6 +32,8 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 | Orçamento | Mês (AAAA-MM) · Categoria · Tipo (Receita/Despesa) · Projetado |
 | Conferência | Mês (AAAA-MM) · Extrato x Planilha · NFs x Planilha · Obs |
 | Créditos | ID · Carimbo · Mês · De · Para · Valor · Obs (créditos passados entre categorias; "(geral)" = fora das categorias) |
+| Preços | ID · Carimbo · Data · Dia · Item · Marca · Local · Unidade · Quantidade · Preço · Promoção · Preço por unidade · Obs · Origem · Dura (dias) |
+| Dias de promoção | Local · Dia da semana · O que costuma ter · Obs |
 | Config | Ignorar nos totais · Palavras de poupança · Conta dos doces · Dias logado |
 
 As abas antigas (Gastos Diarios Lana, Gastos Diários Samu, Diários Doces...) **não são alteradas**: ficam como arquivo.

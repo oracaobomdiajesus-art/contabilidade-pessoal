@@ -18,6 +18,7 @@
 const ABA = {
   LANC: 'Lançamentos', CAT: 'Categorias', RESP: 'Responsáveis', CONTAS: 'Contas',
   ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config', CRED: 'Créditos',
+  PRECOS: 'Preços', PROMO: 'Dias de promoção',
 };
 
 const CAMPOS = [
@@ -31,6 +32,8 @@ const CAB = {
   Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado'],
   Conferência: ['Mês', 'Extrato x Planilha', 'NFs x Planilha', 'Obs'],
   Créditos: ['ID', 'Carimbo', 'Mês', 'De', 'Para', 'Valor', 'Obs'],
+  Preços: ['ID', 'Carimbo', 'Data', 'Dia', 'Item', 'Marca', 'Local', 'Unidade', 'Quantidade', 'Preço', 'Promoção', 'Preço por unidade', 'Obs', 'Origem', 'Dura (dias)'],
+  'Dias de promoção': ['Local', 'Dia da semana', 'O que costuma ter', 'Obs'],
 };
 
 const CONTAS_PADRAO = [
@@ -90,6 +93,7 @@ function configurarPlanilha() {
     if (s.getLastRow() === 0) { cabecalho(s, CAB[nome]); s.setFrozenRows(1); }
     if (nome === ABA.ORC || nome === ABA.CONF) s.getRange('A:A').setNumberFormat('@');
     if (nome === ABA.CRED) s.getRange('C:C').setNumberFormat('@');
+    if (s.getLastRow() > 0 && s.getLastColumn() < CAB[nome].length) cabecalho(s, CAB[nome]);
   });
 
   const contas = ss.getSheetByName(ABA.CONTAS);
@@ -649,6 +653,124 @@ function planejarAnoPelaMedia(ano, token) {
 
 function proxMes_(m) { const p = m.split('-').map(Number); return p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + String(p[1] + 1).padStart(2, '0'); }
 
+/* ============================== COMPARATIVO DE PREÇOS ==============================
+ * Aba Preços: cada compra anotada (item, marca, local, unidade, quantidade, preço, promoção).
+ * O preço por unidade é calculado em kg, L ou unidade, para comparar embalagens diferentes.
+ * Aba Dias de promoção: local × dia da semana × o que costuma ter.
+ */
+const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const UNIDADES = { un: ['un', 1], kg: ['kg', 1], g: ['kg', 0.001], L: ['L', 1], ml: ['L', 0.001], 'maço': ['maço', 1], pacote: ['pacote', 1], 'dúzia': ['un', 12] };
+
+/** {base, fator}: 500 g → kg × 0,5. */
+function unidadeBase_(u) { return UNIDADES[u] || [u || 'un', 1]; }
+
+function precoUnidade_(preco, qtd, unidade) {
+  const b = unidadeBase_(unidade);
+  const q = num_(qtd) * b[1];
+  return q > 0 ? r2_(num_(preco) / q) : 0;
+}
+
+function lerPrecos_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  return linhas_(ABA.PRECOS).filter(r => String(r[0]).trim() && String(r[4]).trim()).map(r => {
+    const data = r[2] instanceof Date ? Utilities.formatDate(r[2], tz, 'yyyy-MM-dd') : dataTexto_(r[2]);
+    const o = { id: String(r[0]), data, item: String(r[4]).trim(), marca: String(r[5] || '').trim(), local: String(r[6] || '').trim(),
+      unidade: String(r[7] || 'un').trim(), qtd: num_(r[8]) || 1, preco: num_(r[9]), promo: /^s/i.test(String(r[10] || '')), obs: String(r[12] || ''), dura: num_(r[14]) || 0 };
+    o.dia = data ? DIAS_SEMANA[dataDe_(data).getDay()] : '';
+    o.base = unidadeBase_(o.unidade)[0];
+    o.pu = precoUnidade_(o.preco, o.qtd, o.unidade);
+    return o;
+  }).filter(o => o.preco > 0);
+}
+
+/** Tudo para a tela 🛒 Preços: registros, resumo por item, listas e dias de promoção. */
+function getPrecos(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const regs = lerPrecos_();
+  const chave = t => semAcento_(t.toLowerCase()).replace(/\s+/g, ' ').trim();
+  const grupos = {};
+  regs.forEach(r => { (grupos[chave(r.item) + '|' + r.base] = grupos[chave(r.item) + '|' + r.base] || []).push(r); });
+  const media = ls => ls.length ? r2_(ls.reduce((s, x) => s + x.pu, 0) / ls.length) : null;
+  const itens = Object.keys(grupos).map(k => {
+    const ls = grupos[k].sort((a, b) => a.pu - b.pu);
+    const porDia = {};
+    ls.forEach(x => { (porDia[x.dia] = porDia[x.dia] || []).push(x); });
+    const dias = Object.keys(porDia).map(d => ({ dia: d, media: media(porDia[d]), n: porDia[d].length })).sort((a, b) => a.media - b.media);
+    const porLocal = {};
+    ls.forEach(x => { if (x.local) (porLocal[x.local] = porLocal[x.local] || []).push(x); });
+    const locais = Object.keys(porLocal).map(l => ({ local: l, media: media(porLocal[l]), n: porLocal[l].length })).sort((a, b) => a.media - b.media);
+    const ultimo = ls.slice().sort((a, b) => b.data.localeCompare(a.data))[0];
+    // Quanto tempo dura: média do que foi anotado em "Dura (dias)"; senão, intervalo médio entre compras.
+    const anot = ls.filter(x => x.dura > 0);
+    const datas = ls.map(x => x.data).filter((v, i, a) => v && a.indexOf(v) === i).sort();
+    let dura = 0, duraFonte = '';
+    if (anot.length) { dura = Math.round(anot.reduce((s, x) => s + x.dura, 0) / anot.length); duraFonte = 'anotado'; }
+    else if (datas.length > 1) {
+      dura = Math.round((dataDe_(datas[datas.length - 1]) - dataDe_(datas[0])) / 864e5 / (datas.length - 1));
+      duraFonte = 'entre compras';
+    }
+    const gastoCompra = r2_(ls.reduce((s, x) => s + x.preco, 0) / ls.length);
+    const porDiaCusto = dura > 0 ? r2_(gastoCompra / dura) : null;
+    let acaba = '';
+    if (dura > 0 && ultimo.data) { const f = dataDe_(ultimo.data); f.setDate(f.getDate() + dura); acaba = Utilities.formatDate(f, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd'); }
+    return {
+      dura, duraFonte, gastoCompra, custoDia: porDiaCusto, custoMes: porDiaCusto === null ? null : r2_(porDiaCusto * 30), acaba,
+      item: ultimo.item, base: ls[0].base, n: ls.length,
+      cheio: media(ls.filter(x => !x.promo)), promocao: media(ls.filter(x => x.promo)),
+      melhor: ls[0], ultimo, dias: dias.length > 1 ? dias : [], locais,
+    };
+  }).sort((a, b) => a.item.localeCompare(b.item));
+  const unicos = k => regs.map(r => r[k]).filter((v, i, a) => v && a.indexOf(v) === i).sort((a, b) => a.localeCompare(b));
+  return {
+    registros: regs.sort((a, b) => b.data.localeCompare(a.data)).slice(0, 300),
+    itens, nomes: unicos('item'), marcas: unicos('marca'), locais: unicos('local'),
+    unidades: Object.keys(UNIDADES), dias: DIAS_SEMANA,
+    promocoes: linhas_(ABA.PROMO).filter(r => String(r[0]).trim()).map(r => ({ local: String(r[0]).trim(), dia: String(r[1] || '').trim(), oque: String(r[2] || '').trim(), obs: String(r[3] || '').trim() })),
+    hoje: Utilities.formatDate(new Date(), SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+  };
+}
+
+function salvarPreco(o, token) {
+  exigirLogin_(token);
+  if (!o || !String(o.item || '').trim()) throw new Error('Digite o item.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.data || ''))) throw new Error('Informe a data.');
+  if (!num_(o.preco)) throw new Error('Digite o preço.');
+  garantirEstrutura_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.PRECOS);
+    const d = dataDe_(o.data);
+    const linha = [o.id || Utilities.getUuid().slice(0, 8), new Date(), d, DIAS_SEMANA[d.getDay()], String(o.item).trim(),
+      String(o.marca || '').trim(), String(o.local || '').trim(), String(o.unidade || 'un'), num_(o.qtd) || 1, num_(o.preco),
+      o.promo ? 'Sim' : 'Não', precoUnidade_(o.preco, o.qtd || 1, o.unidade), String(o.obs || '').trim(), 'Site', num_(o.dura) || ''];
+    const n = o.id ? linhaDoId_(sh, o.id) : 0;
+    if (n) { linha[13] = sh.getRange(n, 14).getValue() || 'Site'; sh.getRange(n, 1, 1, linha.length).setValues([linha]); }
+    else sh.appendRow(linha);
+  } finally { lock.releaseLock(); }
+  return getPrecos(token);
+}
+
+function excluirPreco(id, token) {
+  exigirLogin_(token);
+  const sh = aba_(ABA.PRECOS);
+  const n = linhaDoId_(sh, id);
+  if (n) sh.deleteRow(n);
+  return getPrecos(token);
+}
+
+/** Substitui a lista de dias de promoção: [{local, dia, oque, obs}]. */
+function salvarPromocoes(lista, token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const sh = aba_(ABA.PROMO);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
+  const ls = (lista || []).filter(x => String(x.local || '').trim()).map(x => [String(x.local).trim(), String(x.dia || ''), String(x.oque || ''), String(x.obs || '')]);
+  if (ls.length) sh.getRange(2, 1, ls.length, 4).setValues(ls);
+  return getPrecos(token);
+}
+
 /* ============================== CADASTROS (categorias, responsáveis, contas) ============================== */
 
 function getCadastros(token) {
@@ -758,6 +880,7 @@ const API_SITE = {
   getSaldos, getDoces, getConferencia, marcarConferencia,
   getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
   getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
+  getPrecos, salvarPreco, excluirPreco, salvarPromocoes,
 };
 
 function doPost(e) {
@@ -782,7 +905,7 @@ function doGet() {
 
 function garantirEstrutura_() {
   const ss = SpreadsheetApp.getActive();
-  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO].some(n => !ss.getSheetByName(n))) configurarPlanilha();
 }
 
 function aba_(nome) {

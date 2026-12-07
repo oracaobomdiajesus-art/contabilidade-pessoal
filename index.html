@@ -126,7 +126,7 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['precos', '🛒 Preços'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
 const S = { aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
@@ -194,11 +194,11 @@ function montarNav() {
 }
 function cabecalho() {
   $('cab').hidden = false;
-  const semMes = ['lancar', 'saldos', 'conf', 'cad'].indexOf(S.aba) >= 0;
+  const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
   $('titulo').textContent = S.aba === 'ano' ? 'Ano de ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
   $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas',
-    cred: 'Crédito de cada categoria', ano: 'Visão do ano e perspectiva' }[S.aba];
+    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', ano: 'Visão do ano e perspectiva' }[S.aba];
 }
 function anoAtual() { return S.ano || String(Number(S.ini.hoje.slice(0, 4)) + 1); }
 $('ant').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) - 1); else S.mes = addMes(S.mes, -1); mostrar(); };
@@ -217,7 +217,7 @@ function iniciar() {
 }
 function mostrar() {
   cabecalho();
-  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno })[S.aba]();
+  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno, precos: telaPrecos })[S.aba]();
 }
 
 /* ---------------- lançar / editar ---------------- */
@@ -500,6 +500,124 @@ function passarCredito(de) {
     if (o.de === o.para) return toast('Escolha categorias diferentes.');
     if (!o.valor) return toast('Digite o valor.');
     api('transferirCredito', o, S.token).then(r => { fechar(); toast('✅ Crédito passado'); desenharCred(r); }).catch(() => {});
+  };
+}
+
+/* ---------------- 🛒 comparativo de preços ---------------- */
+const unTxt = b => ({ un: 'unid.', kg: 'kg', L: 'litro' }[b] || b);
+const pu = (v, b) => v == null ? '—' : brl(v) + '/' + unTxt(b);
+const duraTxt = d => !d ? '' : d >= 60 ? 'cerca de ' + Math.round(d / 30) + ' meses' : d >= 14 ? 'cerca de ' + Math.round(d / 7) + ' semanas' : d + (d === 1 ? ' dia' : ' dias');
+function telaPrecos() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  api('getPrecos', S.token).then(desenharPrecos).catch(() => {});
+}
+function desenharPrecos(r) {
+  if (S.aba !== 'precos') return;
+  S.precos = r;
+  const f = semAc(S.filtroPreco || '');
+  const itens = r.itens.filter(i => !f || semAc(i.item).indexOf(f) >= 0);
+  let html = '<div class="explica">Anote o preço sempre que comprar. O site calcula o preço por kg, litro ou unidade, a média cheia e em promoção, ' +
+    'a loja mais barata e <b>quanto tempo cada item dura em casa</b> (pelo que você anotar ou pelo intervalo entre as compras).</div>' +
+    '<button class="btn ve" id="btNovoPreco" style="margin:0 0 8px">+ Anotar preço</button>' +
+    '<input id="buscaPreco" value="' + esc(S.filtroPreco || '') + '" placeholder="🔎 Procurar item">';
+  html += '<h3>Itens (' + r.itens.length + ')</h3><div id="listaItens">' + (itens.map((i, k) => {
+    const det = ['cheio ' + pu(i.cheio, i.base)];
+    if (i.promocao != null) det.push('promoção ' + pu(i.promocao, i.base));
+    if (i.melhor.local) det.push('mais barato: ' + i.melhor.local);
+    const dura = i.dura ? '⏳ dura ' + duraTxt(i.dura) + (i.custoMes != null ? ' · ~' + brl(i.custoMes) + '/mês' : '') : '';
+    return '<div class="item credito itemPreco" data-k="' + r.itens.indexOf(i) + '"><div class="corpo"><div class="n">' + esc(i.item) + ' <small style="color:#6b7280;font-weight:400">· ' + i.n + (i.n === 1 ? ' compra' : ' compras') + '</small></div>' +
+      '<div class="d">' + esc(det.join(' · ')) + '</div>' + (dura ? '<div class="d">' + esc(dura) + '</div>' : '') + '</div>' +
+      '<div style="text-align:right"><b class="valor">' + brl(i.ultimo.pu) + '</b><br><small style="color:#6b7280">por ' + esc(unTxt(i.base)) + '</small></div></div>';
+  }).join('') || '<div class="vazio">' + (f ? 'Nenhum item com esse nome.' : 'Nenhum preço anotado ainda.') + '</div>') + '</div>';
+  html += '<h3>Dias de promoção</h3><div class="card">' + (r.promocoes.map(p =>
+    '<div class="linha"><span style="flex:1"><b>' + esc(p.local) + '</b> · ' + esc(p.dia || '—') + (p.oque ? '<br><small style="color:#6b7280">' + esc(p.oque) + (p.obs ? ' · ' + esc(p.obs) : '') + '</small>' : '') + '</span></div>').join('') ||
+    '<div class="vazio" style="padding:8px">Anote aqui os dias em que cada loja costuma ter promoção (ex.: Vila Nova, quarta, hortifrúti).</div>') +
+    '<button class="btn sec" id="btPromo">✏️ Editar dias de promoção</button></div>';
+  html += '<h3>Últimas anotações</h3>' + (r.registros.slice(0, 15).map(regHtml).join('') || '<div class="vazio">—</div>');
+  $('conteudo').innerHTML = html;
+  $('btNovoPreco').onclick = () => formPreco({});
+  $('buscaPreco').oninput = e => { S.filtroPreco = e.target.value; const pos = e.target.selectionStart; desenharPrecos(S.precos); const b = $('buscaPreco'); b.focus(); b.setSelectionRange(pos, pos); };
+  document.querySelectorAll('.itemPreco').forEach(el => el.onclick = () => detalheItem(r.itens[el.dataset.k]));
+  document.querySelectorAll('.regPreco').forEach(el => el.onclick = () => formPreco(r.registros.find(x => x.id === el.dataset.id)));
+  $('btPromo').onclick = editarPromocoes;
+}
+function semAc(t) { return String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function regHtml(x) {
+  return '<div class="item regPreco" data-id="' + esc(x.id) + '"><div class="corpo"><div class="n">' + esc(x.item) + (x.marca ? ' · ' + esc(x.marca) : '') + (x.promo ? ' 🏷️' : '') + '</div>' +
+    '<div class="d">' + br(x.data) + ' (' + esc(x.dia.toLowerCase()) + ') · ' + esc(x.local || 'loja?') + ' · ' + esc(String(x.qtd).replace('.', ',')) + ' ' + esc(x.unidade) + (x.dura ? ' · dura ' + x.dura + ' d' : '') + '</div></div>' +
+    '<div style="text-align:right"><b class="valor">' + brl(x.preco) + '</b><br><small style="color:#6b7280">' + pu(x.pu, x.base) + '</small></div></div>';
+}
+function detalheItem(i) {
+  const regs = S.precos.registros.filter(x => semAc(x.item) === semAc(i.item) && x.base === i.base);
+  const k = (t, v, s) => '<div class="kpi"><span>' + t + '</span><b>' + v + '</b>' + (s ? '<small>' + s + '</small>' : '') + '</div>';
+  let html = '<h2>' + esc(i.item) + '</h2><div class="kpis">' +
+    k('Média cheia', i.cheio == null ? '—' : brl(i.cheio), 'por ' + unTxt(i.base)) +
+    k('Média promoção', i.promocao == null ? '—' : brl(i.promocao), 'por ' + unTxt(i.base)) +
+    k('Mais barato', brl(i.melhor.pu), esc(i.melhor.local || '') + ' ' + br(i.melhor.data)) + '</div>';
+  html += '<h3>⏳ Quanto dura em casa</h3><div class="card">' + (i.dura
+    ? '<div class="linha"><span>Dura</span><b>' + duraTxt(i.dura) + '</b></div>' +
+      '<div class="linha"><span>Gasto médio por compra</span><b>' + brl(i.gastoCompra) + '</b></div>' +
+      '<div class="linha"><span>Custo por dia</span><b>' + brl(i.custoDia) + '</b></div>' +
+      '<div class="linha"><span>Custo por mês (30 dias)</span><b>' + brl(i.custoMes) + '</b></div>' +
+      (i.acaba ? '<div class="linha"><span>Deve acabar por volta de</span><b>' + br(i.acaba) + '/' + i.acaba.slice(0, 4) + '</b></div>' : '') +
+      '<small style="color:#6b7280">' + (i.duraFonte === 'anotado' ? 'Pela média do que você anotou em "Dura (dias)".' : 'Pelo intervalo médio entre as compras. Para ficar mais certo, anote quantos dias durou.') + '</small>'
+    : '<small style="color:#6b7280">Ainda sem estimativa. Anote "Dura (dias)" numa compra, ou compre de novo que o site calcula pelo intervalo.</small>') + '</div>';
+  if (i.locais.length) html += '<h3>Por loja (média)</h3><div class="card">' + i.locais.map(l => '<div class="linha"><span>' + esc(l.local) + ' <small style="color:#6b7280">· ' + l.n + 'x</small></span><b>' + pu(l.media, i.base) + '</b></div>').join('') + '</div>';
+  if (i.dias.length) html += '<h3>Por dia da semana (média)</h3><div class="card">' + i.dias.map(d => '<div class="linha"><span>' + esc(d.dia) + ' <small style="color:#6b7280">· ' + d.n + 'x</small></span><b>' + pu(d.media, i.base) + '</b></div>').join('') + '</div>';
+  html += '<h3>Compras</h3>' + regs.map(regHtml).join('') + '<button class="btn ve" id="btPrecoItem">+ Anotar preço de ' + esc(i.item) + '</button>';
+  abrir(html);
+  document.querySelectorAll('#mc .regPreco').forEach(el => el.onclick = () => formPreco(regs.find(x => x.id === el.dataset.id)));
+  $('btPrecoItem').onclick = () => formPreco({ item: i.item, unidade: i.ultimo.unidade, local: i.ultimo.local, marca: i.ultimo.marca });
+}
+function formPreco(x) {
+  const r = S.precos;
+  const dl = (id, ls) => '<datalist id="' + id + '">' + ls.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+  abrir('<h2>' + (x.id ? 'Editar preço' : 'Anotar preço') + '</h2>' +
+    '<label class="c" for="pItem">Item</label><input id="pItem" list="dlItem" value="' + esc(x.item || '') + '" placeholder="Ex.: Pão francês, Arroz">' + dl('dlItem', r.nomes) +
+    '<div class="grade2"><div><label class="c" for="pMarca">Marca</label><input id="pMarca" list="dlMarca" value="' + esc(x.marca || '') + '">' + dl('dlMarca', r.marcas) + '</div>' +
+    '<div><label class="c" for="pLocal">Loja</label><input id="pLocal" list="dlLocal" value="' + esc(x.local || lerLS('ultLocal')) + '">' + dl('dlLocal', r.locais) + '</div></div>' +
+    '<div class="grade3"><div><label class="c" for="pQtd">Quantidade</label><input id="pQtd" inputmode="decimal" value="' + esc(valorTxt(x.qtd || 1)) + '"></div>' +
+    '<div><label class="c" for="pUn">Unidade</label><select id="pUn">' + r.unidades.map(u => '<option' + (u === (x.unidade || 'un') ? ' selected' : '') + '>' + esc(u) + '</option>').join('') + '</select></div>' +
+    '<div><label class="c" for="pPreco">Preço pago</label><input id="pPreco" inputmode="decimal" placeholder="0,00" value="' + esc(valorTxt(x.preco)) + '"></div></div>' +
+    '<div id="pPu" style="font-size:13px;color:#6b7280;margin-top:4px"></div>' +
+    '<div class="grade2"><div><label class="c" for="pData">Data</label><input id="pData" type="date" value="' + esc(x.data || r.hoje) + '"></div>' +
+    '<div><label class="c" for="pDura">Dura (dias)</label><input id="pDura" inputmode="numeric" placeholder="opcional" value="' + esc(x.dura || '') + '"></div></div>' +
+    '<div class="chips"><button type="button" class="chip' + (x.promo ? ' on' : '') + '" id="pPromo">🏷️ Estava em promoção</button></div>' +
+    '<label class="c" for="pObs">Observação</label><input id="pObs" value="' + esc(x.obs || '') + '">' +
+    '<button class="btn ve" id="btSalvarPreco">Salvar</button>' + (x.id ? '<button class="btn vm" id="btApagarPreco">Apagar</button>' : ''));
+  const fat = { g: 0.001, ml: 0.001, 'dúzia': 12 }, base = { g: 'kg', ml: 'L', 'dúzia': 'un', kg: 'kg', L: 'L' };
+  const calc = () => { const u = $('pUn').value, q = numero($('pQtd').value) * (fat[u] || 1), p = numero($('pPreco').value);
+    $('pPu').textContent = q > 0 && p > 0 ? '= ' + pu(Math.round(p / q * 100) / 100, base[u] || u) : ''; };
+  ['pQtd', 'pUn', 'pPreco'].forEach(id => $(id).oninput = calc); calc();
+  $('pPromo').onclick = () => $('pPromo').classList.toggle('on');
+  $('btSalvarPreco').onclick = () => {
+    const o = { id: x.id || '', item: $('pItem').value.trim(), marca: $('pMarca').value.trim(), local: $('pLocal').value.trim(), qtd: numero($('pQtd').value) || 1,
+      unidade: $('pUn').value, preco: numero($('pPreco').value), data: $('pData').value, dura: Math.round(numero($('pDura').value)) || '', promo: $('pPromo').classList.contains('on'), obs: $('pObs').value.trim() };
+    if (!o.item) return toast('Digite o item.');
+    if (!o.preco) return toast('Digite o preço.');
+    if (o.local) gravarLS('ultLocal', o.local);
+    api('salvarPreco', o, S.token).then(res => { fechar(); toast('✅ Preço anotado'); desenharPrecos(res); }).catch(() => {});
+  };
+  if (x.id) $('btApagarPreco').onclick = e => {
+    if (!e.target.dataset.conf) { e.target.dataset.conf = '1'; e.target.textContent = 'Toque de novo para apagar'; return; }
+    api('excluirPreco', x.id, S.token).then(res => { fechar(); toast('Apagado'); desenharPrecos(res); }).catch(() => {});
+  };
+}
+function editarPromocoes() {
+  const r = S.precos;
+  const linha = p => '<div class="card promoL"><div class="grade2"><input class="prLocal" list="dlLocal2" placeholder="Loja" value="' + esc(p.local || '') + '">' +
+    '<select class="prDia"><option value="">Dia</option>' + r.dias.map(d => '<option' + (d === p.dia ? ' selected' : '') + '>' + d + '</option>').join('') + '</select></div>' +
+    '<input class="prOque" style="margin-top:6px" placeholder="O que costuma ter (ex.: hortifrúti, carnes)" value="' + esc(p.oque || '') + '">' +
+    '<input class="prObs" style="margin-top:6px" placeholder="Observação" value="' + esc(p.obs || '') + '"></div>';
+  abrir('<h2>Dias de promoção</h2><p style="margin:0 0 6px;color:#6b7280;font-size:14px">Deixe a loja em branco para tirar a linha.</p>' +
+    '<datalist id="dlLocal2">' + r.locais.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>' +
+    '<div id="prLista">' + (r.promocoes.length ? r.promocoes : [{}]).map(linha).join('') + '</div>' +
+    '<button class="btn sec" id="btMaisPromo">+ Linha</button><button class="btn ve" id="btSalvarPromo">Salvar</button>');
+  $('btMaisPromo').onclick = () => $('prLista').insertAdjacentHTML('beforeend', linha({}));
+  $('btSalvarPromo').onclick = () => {
+    const ls = [...document.querySelectorAll('.promoL')].map(d => ({ local: d.querySelector('.prLocal').value.trim(), dia: d.querySelector('.prDia').value,
+      oque: d.querySelector('.prOque').value.trim(), obs: d.querySelector('.prObs').value.trim() })).filter(p => p.local);
+    api('salvarPromocoes', ls, S.token).then(res => { fechar(); toast('✅ Salvo'); desenharPrecos(res); }).catch(() => {});
   };
 }
 
