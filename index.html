@@ -104,6 +104,9 @@
   .planilha { max-height:75vh; }
   .planilha table { font-size:12px; width:auto; }
   .planilha th, .planilha td { padding:5px 7px; white-space:nowrap; }
+  .rxd .fixa { min-width:150px; max-width:150px; }
+  .planilha .fixa2 { position:sticky; left:150px; background:#fff; z-index:1; text-align:left; min-width:62px; max-width:62px; overflow:hidden; text-overflow:ellipsis; border-right:1px solid #e5e7eb; color:#4b5563; }
+  .planilha th.fixa2 { background:#f9fafb; z-index:3; } .planilha tr.tot td.fixa2 { background:#f3f4f7; } .planilha tr.secao td.fixa2 { background:#1d2330; }
   .planilha .fixa { position:sticky; left:0; background:#fff; z-index:1; text-align:left; max-width:170px; overflow:hidden; text-overflow:ellipsis; border-right:1px solid #e5e7eb; }
   .planilha th.fixa { background:#f9fafb; }
   .planilha thead th { position:sticky; top:0; z-index:2; } .planilha thead th.fixa { z-index:3; }
@@ -157,6 +160,14 @@ const nomeMes = m => m ? MESES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) 
 function addMes(m, n) { const p = m.split('-').map(Number); const d = new Date(Date.UTC(p[0], p[1] - 1 + n, 1)); return d.toISOString().slice(0, 7); }
 function diaSemana(s) { const p = s.split('-').map(Number); return DIAS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()]; }
 function numero(txt) { let s = String(txt || '').replace(/R\$|\s/g, ''); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); const n = Number(s); return isNaN(n) ? 0 : n; }
+/** "Study - Church - Alana" → {classif: "Study - Church", resp: "Alana"} (a parte que é um responsável). */
+function sepCat(nome) {
+  const partes = String(nome || '').split(/\s+-\s+/).map(x => x.trim()).filter(Boolean);
+  const resps = (S.ini && S.ini.responsaveis) || [];
+  for (let i = partes.length - 1; i >= 0 && partes.length > 1; i--) if (resps.indexOf(partes[i]) >= 0) { const r = partes.splice(i, 1)[0]; return { classif: partes.join(' - '), resp: r }; }
+  return { classif: partes.join(' - '), resp: '' };
+}
+const unicos = ls => ls.filter((v, i, a) => v && a.indexOf(v) === i).sort((a, b) => a.localeCompare(b));
 const valorTxt = v => v ? String(v).replace('.', ',') : '';
 function toast(m) { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2600); }
 function abrir(html) { document.getElementById('mc').innerHTML = html; document.getElementById('modal').classList.remove('oculto'); }
@@ -256,10 +267,10 @@ function formLanc(l) {
     '<label class="c" for="fValor">Valor (R$)</label><input id="fValor" class="grande" inputmode="decimal" placeholder="0,00" value="' + esc(valorTxt(valor)) + '">' +
     '<div class="grade2"><div><label class="c" for="fData">Data</label><input id="fData" type="date" value="' + esc(l.data || ini.hoje) + '"></div>' +
     '<div><label class="c" for="fConta">Conta</label><select id="fConta">' + op(contas, l.conta || lerLS('ultConta') || contas[0]) + '</select></div></div>' +
-    '<label class="c" for="fCat">Categoria</label><input id="fCat" list="listaCat" value="' + esc(l.categoria || '') + '" placeholder="Digite para procurar">' +
-    '<datalist id="listaCat">' + ini.categorias.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist>' +
+    '<div class="grade2" style="grid-template-columns:2fr 1fr"><div><label class="c" for="fCat">Classificação</label><input id="fCat" list="listaCat" value="' + esc(l.classif != null ? l.classif : sepCat(l.categoria).classif) + '" placeholder="Ex.: Study - Church">' +
+    '<datalist id="listaCat">' + unicos(ini.categorias.map(c => sepCat(c).classif)).map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div>' +
+    '<div><label class="c" for="fResp">Responsável</label><select id="fResp">' + op(resps, l.resp || lerLS('ultResp'), '—') + '</select></div></div>' +
     '<label class="c" for="fDesc">Descrição</label><input id="fDesc" value="' + esc(l.descricao || '') + '" placeholder="Ex.: Pão, Aquecedor aquário">' +
-    '<label class="c" for="fResp">Responsável</label><select id="fResp">' + op(resps, l.resp || lerLS('ultResp'), '—') + '</select>' +
     '<details' + (l.extrato || l.obs ? ' open' : '') + '><summary>Mais detalhes (extrato, observação)</summary>' +
     '<label class="c" for="fExt">Texto do extrato</label><input id="fExt" value="' + esc(l.extrato || '') + '" placeholder="Como aparece no extrato do banco">' +
     '<label class="c" for="fObs">Observação</label><textarea id="fObs">' + esc(l.obs || '') + '</textarea></details>';
@@ -288,7 +299,7 @@ function telaLancar() {
     gravarLS('ultConta', o.conta); gravarLS('ultResp', o.resp);
     api('salvarLancamento', o, S.token).then(() => {
       toast('✅ Lançado: ' + brl(o.saida || o.entrada || o.invest));
-      if (o.categoria && S.ini.categorias.indexOf(o.categoria) < 0) S.ini.categorias.unshift(o.categoria);
+      const cheia = o.categoria + (o.resp ? ' - ' + o.resp : ''); if (o.categoria && S.ini.categorias.indexOf(cheia) < 0) S.ini.categorias.unshift(cheia);
       S.ultimos = [o].concat(S.ultimos || []).slice(0, 5);
       telaLancar();
     }).catch(() => {});
@@ -314,8 +325,9 @@ function telaExtrato() {
   }).catch(() => {});
 }
 function desenharExtrato() {
-  const filtro = S.filtroConta || '';
-  const lista = S.lista.filter(l => !filtro || l.conta === filtro);
+  const filtro = S.filtroConta || '', fResp = S.filtroResp || '', fGrupo = S.filtroGrupo || '';
+  const grupo = l => (l.classif || '').split(' - ')[0];
+  const lista = S.lista.filter(l => (!filtro || l.conta === filtro) && (!fResp || l.resp === fResp) && (!fGrupo || grupo(l) === fGrupo));
   const ent = lista.reduce((s, l) => s + l.entrada, 0), sai = lista.reduce((s, l) => s + l.saida, 0);
   const contas = [...new Set(S.lista.map(l => l.conta))];
   let html = '<div class="kpis"><div class="kpi"><span>Entradas</span><b class="ent">' + brl(ent) + '</b></div>' +
@@ -323,6 +335,8 @@ function desenharExtrato() {
     '<div class="kpi"><span>Diferença</span><b class="' + (ent - sai >= 0 ? 'ent' : 'sai') + '">' + brl(ent - sai) + '</b></div></div>';
   if (contas.length > 1) html += '<div class="chips"><button class="chip' + (filtro ? '' : ' on') + '" data-c="">Todas</button>' +
     contas.map(c => '<button class="chip' + (c === filtro ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>';
+  html += '<div class="grade2" style="margin-top:8px"><select id="fxResp"><option value="">Todos os responsáveis</option>' + unicos(S.lista.map(l => l.resp)).map(x => '<option' + (x === fResp ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
+    '<select id="fxGrupo"><option value="">Todas as classificações</option>' + unicos(S.lista.map(grupo)).map(x => '<option' + (x === fGrupo ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div>';
   const conf = lista.filter(l => l.conferido).length;
   const modoLista = S.extratoModo === 'lista';
   html += '<div class="chips"><button class="chip modoExt' + (modoLista ? '' : ' on') + '" data-v="">📑 Tabela (Gastos Diários)</button><button class="chip modoExt' + (modoLista ? ' on' : '') + '" data-v="lista">📋 Lista</button>' +
@@ -343,7 +357,7 @@ function desenharExtrato() {
       ordem.map(l => '<tr class="linhaLanc' + (l.conferido ? ' conferido' : '') + '" data-id="' + esc(l.id) + '"><td><button class="ck' + (l.conferido ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-label="Conferido">' + (l.conferido ? '✓' : '') + '</button></td>' +
         '<td class="tl">' + br(l.data) + '</td><td class="tl">' + esc(l.conta) + '</td><td class="txt">' + esc(l.extrato) + '</td>' +
         '<td class="ent">' + v(l.entrada) + '</td><td class="sai">' + v(l.saida) + '</td><td class="inv">' + v(l.invest) + '</td>' +
-        '<td class="tl">' + esc(l.resp) + '</td><td class="tl">' + esc(l.categoria) + '</td><td class="txt">' + esc(l.descricao) + '</td><td class="txt">' + esc(l.obs) + '</td></tr>').join('') +
+        '<td class="tl">' + esc(l.resp) + '</td><td class="tl">' + esc(l.classif || l.categoria) + '</td><td class="txt">' + esc(l.descricao) + '</td><td class="txt">' + esc(l.obs) + '</td></tr>').join('') +
       '<tr class="tot"><td></td><td class="tl" colspan="3">Total</td><td class="ent">' + v(vis.reduce((a, l) => a + l.entrada, 0)) + '</td><td class="sai">' + v(vis.reduce((a, l) => a + l.saida, 0)) + '</td>' +
       '<td class="inv">' + v(vis.reduce((a, l) => a + l.invest, 0)) + '</td><td colspan="4"></td></tr></tbody></table></div>';
   }
@@ -354,6 +368,8 @@ function desenharExtrato() {
   $('conteudo').querySelectorAll('.chip[data-c]').forEach(b => b.onclick = () => { S.filtroConta = b.dataset.c; desenharExtrato(); });
   $('conteudo').querySelectorAll('.modoExt').forEach(b => b.onclick = () => { S.extratoModo = b.dataset.v; gravarLS('extratoModo', b.dataset.v); desenharExtrato(); });
   $('soFalta').onclick = () => { S.soFalta = !S.soFalta; desenharExtrato(); };
+  $('fxResp').onchange = e => { S.filtroResp = e.target.value; desenharExtrato(); };
+  $('fxGrupo').onchange = e => { S.filtroGrupo = e.target.value; desenharExtrato(); };
   $('conteudo').querySelectorAll('.item[data-id], .linhaLanc').forEach(el => el.onclick = () => editar(el.dataset.id));
   $('conteudo').querySelectorAll('.ck').forEach(b => b.onclick = e => {
     e.stopPropagation();
@@ -756,7 +772,7 @@ function ligarChipsAno() { document.querySelectorAll('.vistaAno').forEach(b => b
 const MCOL = [['p', 'Projetado'], ['r', 'Realizado'], ['pp', 'Poupança'], ['ret', 'Retido'], ['disp', 'Disponível'], ['dif', 'Diferença'], ['pct', '%']];
 function desenharRxD(r) {
   S.rxd = r;
-  const pessoa = S.rxdPessoa || '', so = S.rxdMes || '', curto = !!S.rxdCurto;
+  const pessoa = S.rxdPessoa || '', so = S.rxdMes || '', curto = !!S.rxdCurto, grupoF = S.rxdGrupo || '';
   const meses = so ? [so] : r.meses;
   const cols = curto ? MCOL.filter(c => ['p', 'r', 'dif'].indexOf(c[0]) >= 0) : MCOL;
   const v = n => n == null || n === 0 ? '' : brl(n).replace('R$', '').trim();
@@ -776,34 +792,36 @@ function desenharRxD(r) {
     return '<td class="' + (i === 0 ? 'ini' : '') + cor + clica + '">' + txt + '</td>';
   }).join('');
   const linhas = (lista, titulo) => {
-    const ls = lista.filter(l => !pessoa || l.pessoa === pessoa);
+    const ls = lista.filter(l => (!pessoa || l.pessoa === pessoa) && (!grupoF || l.grupo === grupoF));
     if (!ls.length) return '';
     const soma = {};
     meses.forEach(m => { const t = soma[m] = { p: null, r: 0, pp: 0, ret: 0 }; ls.forEach(l => { const c = l.meses[m]; if (!c) return; if (c.p != null) t.p = (t.p || 0) + c.p; t.r += c.r; t.pp += c.pp; }); });
-    return '<tr class="secao"><td class="fixa">' + titulo + '</td><td colspan="' + meses.length * cols.length + '"></td></tr>' +
-      ls.map(l => '<tr><td class="fixa" title="' + esc(l.categoria) + '">' + esc(l.categoria) + '</td>' + meses.map(m => celulas(calc(l.meses[m]), l.categoria, m)).join('') + '</tr>').join('') +
-      '<tr class="tot"><td class="fixa">Total ' + titulo.toLowerCase() + '</td>' + meses.map(m => celulas(calc(soma[m]))).join('') + '</tr>';
+    return '<tr class="secao"><td class="fixa">' + titulo + '</td><td class="fixa2"></td><td colspan="' + meses.length * cols.length + '"></td></tr>' +
+      ls.map(l => '<tr><td class="fixa" title="' + esc(l.categoria) + '">' + esc(l.classif) + '</td><td class="fixa2">' + esc(l.pessoa) + '</td>' + meses.map(m => celulas(calc(l.meses[m]), l.categoria, m)).join('') + '</tr>').join('') +
+      '<tr class="tot"><td class="fixa">Total ' + titulo.toLowerCase() + '</td><td class="fixa2"></td>' + meses.map(m => celulas(calc(soma[m]))).join('') + '</tr>';
   };
   let html = chipsAno() +
     '<div class="chips"><button class="chip pes' + (pessoa ? '' : ' on') + '" data-p="">Todos</button>' + r.pessoas.map(x => '<button class="chip pes' + (x === pessoa ? ' on' : '') + '" data-p="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
     '<div class="grade2" style="margin:8px 0"><select id="rxdMes"><option value="">Todos os meses</option>' + r.meses.map(m => '<option value="' + m + '"' + (m === so ? ' selected' : '') + '>' + nomeMes(m) + '</option>').join('') + '</select>' +
+    '<select id="rxdGrupo"><option value="">Todas as classificações</option>' + unicos(r.receitas.concat(r.despesas, r.poupanca, r.transferencias).map(l => l.grupo)).map(x => '<option' + (x === grupoF ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
     '<select id="rxdCols"><option value="">Todas as colunas</option><option value="1"' + (curto ? ' selected' : '') + '>Só Projetado, Realizado e Diferença</option></select></div>';
-  const cab = '<thead><tr><th class="fixa" rowspan="2">Categoria</th>' + meses.map(m => '<th class="mes" colspan="' + cols.length + '">' + nomeMes(m) + '</th>').join('') + '</tr>' +
+  const cab = '<thead><tr><th class="fixa" rowspan="2">Classificação</th><th class="fixa2" rowspan="2">Resp.</th>' + meses.map(m => '<th class="mes" colspan="' + cols.length + '">' + nomeMes(m) + '</th>').join('') + '</tr>' +
     '<tr>' + meses.map(() => cols.map((k, i) => '<th class="' + (i === 0 ? 'ini' : '') + '">' + k[1] + '</th>').join('')).join('') + '</tr></thead>';
   let corpo = linhas(r.receitas, 'Receitas') + linhas(r.despesas, 'Despesas');
-  if (!pessoa) {
+  if (!pessoa && !grupoF) {
     const t = {}; r.totais.forEach(x => { t[x.mes] = x; });
-    const lt = (nome, k) => '<tr class="tot"><td class="fixa">' + nome + '</td>' + meses.map(m => celulas(calc({ p: t[m][k].p, r: t[m][k].r, pp: t[m][k].pp || 0, ret: 0 }))).join('') + '</tr>';
-    corpo += '<tr class="secao"><td class="fixa">Totais</td><td colspan="' + meses.length * cols.length + '"></td></tr>' + lt('Total recebido', 'recebido') + lt('Total despesa', 'despesa') + lt('Total efetivo', 'efetivo');
+    const lt = (nome, k) => '<tr class="tot"><td class="fixa">' + nome + '</td><td class="fixa2"></td>' + meses.map(m => celulas(calc({ p: t[m][k].p, r: t[m][k].r, pp: t[m][k].pp || 0, ret: 0 }))).join('') + '</tr>';
+    corpo += '<tr class="secao"><td class="fixa">Totais</td><td class="fixa2"></td><td colspan="' + meses.length * cols.length + '"></td></tr>' + lt('Total recebido', 'recebido') + lt('Total despesa', 'despesa') + lt('Total efetivo', 'efetivo');
   }
   corpo += linhas(r.poupanca, 'Poupança') + linhas(r.transferencias, 'Transferências');
-  html += '<div class="tab planilha"><table>' + cab + '<tbody>' + corpo + '</tbody></table></div>' +
+  html += '<div class="tab planilha rxd"><table>' + cab + '<tbody>' + corpo + '</tbody></table></div>' +
     '<p style="color:#6b7280;font-size:12px;margin:6px 2px">Arraste a tabela para o lado para ver os outros meses. Toque num valor de <b>Realizado</b> para ver os lançamentos. ' +
     'Poupança = valor na coluna Investimento. Disponível = Projetado − Realizado − Poupança − Retido. Diferença = Projetado − Realizado. Transferências e poupança ficam fora dos totais.</p>';
   $('conteudo').innerHTML = html;
   ligarChipsAno();
   document.querySelectorAll('.pes').forEach(b => b.onclick = () => { S.rxdPessoa = b.dataset.p; desenharRxD(S.rxd); });
   $('rxdMes').onchange = e => { S.rxdMes = e.target.value; desenharRxD(S.rxd); };
+  $('rxdGrupo').onchange = e => { S.rxdGrupo = e.target.value; desenharRxD(S.rxd); };
   $('rxdCols').onchange = e => { S.rxdCurto = !!e.target.value; desenharRxD(S.rxd); };
   document.querySelectorAll('.planilha td.clica').forEach(td => td.onclick = () => verLancCat(td.dataset.cat, td.dataset.m));
   // abre a tabela no mês atual (ou no último mês com lançamentos), como quem rola a planilha até lá
@@ -811,7 +829,7 @@ function desenharRxD(r) {
     const comDados = r.meses.filter(m => r.receitas.concat(r.despesas).some(l => l.meses[m] && l.meses[m].r));
     const alvo = r.meses.indexOf(S.ini.hoje.slice(0, 7)) >= 0 && comDados.indexOf(S.ini.hoje.slice(0, 7)) >= 0 ? S.ini.hoje.slice(0, 7) : comDados[comDados.length - 1];
     const th = alvo && document.querySelectorAll('.planilha th.mes')[r.meses.indexOf(alvo)];
-    if (th) document.querySelector('.planilha').scrollLeft = th.offsetLeft - document.querySelector('.planilha th.fixa').offsetWidth - 6;
+    if (th) document.querySelector('.planilha').scrollLeft = th.offsetLeft - document.querySelector('.rxd th.fixa').offsetWidth - document.querySelector('.rxd th.fixa2').offsetWidth;
   }
 }
 function r2(n) { return Math.round(n * 100) / 100; }
@@ -932,8 +950,10 @@ function desenharCad(r) {
   const filtro = (S.filtroCat || '').toLowerCase();
   const cats = r.categorias.filter(c => !filtro || c.nome.toLowerCase().indexOf(filtro) >= 0);
   let html = '<h3>Categorias (' + r.categorias.length + ')</h3><div class="card">' +
-    '<label class="c" for="novaCat">Nova categoria</label><div class="grade2" style="grid-template-columns:1fr auto">' +
-    '<input id="novaCat" placeholder="Ex.: Mercado - Alana"><button class="btn ve" style="margin:0;padding:0 16px" id="btNovaCat">Adicionar</button></div>' +
+    '<p style="font-size:13px;color:#6b7280;margin:0 0 4px">A classificação pode ter partes separadas por " - " (ex.: <b>Study - Church</b>). O responsável fica separado.</p>' +
+    '<label class="c" for="novaCat">Nova classificação</label><div class="grade2" style="grid-template-columns:1fr 110px auto">' +
+    '<input id="novaCat" placeholder="Ex.: Study - Work"><select id="novaCatResp"><option value="">—</option>' + r.responsaveis.map(x => '<option>' + esc(x) + '</option>').join('') + '</select>' +
+    '<button class="btn ve" style="margin:0;padding:0 14px" id="btNovaCat">+</button></div>' +
     '<label class="c" for="buscaCat">Procurar</label><input id="buscaCat" value="' + esc(S.filtroCat || '') + '" placeholder="Digite parte do nome">' +
     '<div id="listaCats" style="margin-top:6px">' + cats.map(c =>
       '<div class="linha"><span style="flex:1">' + esc(c.nome) + (c.uso ? ' <small style="color:#6b7280">· ' + c.uso + ' lanç.</small>' : '') + '</span>' +
@@ -951,15 +971,17 @@ function desenharCad(r) {
     '<button class="btn sec" id="btNovaConta">+ Conta</button><button class="btn ve" id="btSalvarContas">Salvar contas</button>';
   $('conteudo').innerHTML = html;
 
-  $('btNovaCat').onclick = () => { const n = $('novaCat').value.trim(); if (!n) return toast('Digite o nome.'); api('adicionarCategoria', n, S.token).then(x => { toast('✅ Categoria adicionada'); S.filtroCat = ''; desenharCad(x); }).catch(() => {}); };
+  $('btNovaCat').onclick = () => { const n = $('novaCat').value.trim() + ($('novaCatResp').value ? ' - ' + $('novaCatResp').value : ''); if (!$('novaCat').value.trim()) return toast('Digite a classificação.'); api('adicionarCategoria', n, S.token).then(x => { toast('✅ Categoria adicionada'); S.filtroCat = ''; desenharCad(x); }).catch(() => {}); };
   $('novaCat').onkeydown = e => { if (e.key === 'Enter') $('btNovaCat').click(); };
   $('buscaCat').oninput = e => { S.filtroCat = e.target.value; const pos = e.target.selectionStart; desenharCad(S.cad); const b = $('buscaCat'); b.focus(); b.setSelectionRange(pos, pos); };
   document.querySelectorAll('.addCat').forEach(b => b.onclick = () => api('adicionarCategoria', b.dataset.n, S.token).then(desenharCad).catch(() => {}));
   document.querySelectorAll('.renCat').forEach(b => b.onclick = () => {
     const de = b.dataset.n;
     abrir('<h2>Renomear categoria</h2><p style="margin:0;color:#6b7280;font-size:14px">Os lançamentos e o projetado com "' + esc(de) + '" também mudam para o nome novo.</p>' +
-      '<label class="c" for="nomeNovo">Novo nome</label><input id="nomeNovo" value="' + esc(de) + '"><button class="btn ve" id="btRen">Salvar</button>');
-    $('btRen').onclick = () => api('renomearCategoria', de, $('nomeNovo').value, S.token).then(x => { fechar(); toast('✅ Renomeada'); desenharCad(x); }).catch(() => {});
+      '<div class="grade2" style="grid-template-columns:1fr 110px"><div><label class="c" for="nomeNovo">Classificação</label><input id="nomeNovo" value="' + esc(sepCat(de).classif) + '"></div>' +
+      '<div><label class="c" for="respNovo">Responsável</label><select id="respNovo"><option value="">—</option>' + r.responsaveis.map(x => '<option' + (x === sepCat(de).resp ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div></div>' +
+      '<button class="btn ve" id="btRen">Salvar</button>');
+    $('btRen').onclick = () => api('renomearCategoria', de, $('nomeNovo').value.trim() + ($('respNovo').value ? ' - ' + $('respNovo').value : ''), S.token).then(x => { fechar(); toast('✅ Renomeada'); desenharCad(x); }).catch(() => {});
   });
   document.querySelectorAll('.remCat').forEach(b => b.onclick = () => {
     if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Apagar?'; return; }

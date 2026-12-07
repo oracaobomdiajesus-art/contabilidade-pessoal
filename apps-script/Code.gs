@@ -29,7 +29,7 @@ const CAMPOS = [
 
 const CAB = {
   Contas: ['Conta', 'Responsável', 'Saldo inicial', 'Data do saldo inicial'],
-  Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado'],
+  Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado', 'Responsável'],
   Conferência: ['Mês', 'Extrato x Planilha', 'NFs x Planilha', 'Obs'],
   Créditos: ['ID', 'Carimbo', 'Mês', 'De', 'Para', 'Valor', 'Obs'],
   'Testes de marca': ['ID', 'Carimbo', 'Data', 'Item', 'Marca', 'Quem testou', 'Rendimento', 'Sabor', 'Textura', 'Nota geral', 'Obs'],
@@ -91,7 +91,7 @@ function configurarPlanilha() {
 
   Object.keys(CAB).forEach(nome => {
     const s = ss.getSheetByName(nome) || ss.insertSheet(nome);
-    if (s.getLastRow() === 0) { cabecalho(s, CAB[nome]); s.setFrozenRows(1); }
+    if (s.getLastRow() === 0) { cabecalho(s, CAB[nome]); s.setFrozenRows(1); s.setFrozenColumns(1); }
     if (nome === ABA.ORC || nome === ABA.CONF) s.getRange('A:A').setNumberFormat('@');
     if (nome === ABA.CRED) s.getRange('C:C').setNumberFormat('@');
     if (s.getLastRow() > 0 && s.getLastColumn() < CAB[nome].length) cabecalho(s, CAB[nome]);
@@ -137,6 +137,7 @@ const NOVA_SENHA = '';
 function prepararTudo() {
   configurarPlanilha();
   const resumo = migrarDadosAntigos();
+  resumo.push('Classificação x responsável: ' + separarCategorias_(true));
   if (NOVA_SENHA) definirSenhaPeloEditor();
   const abas = SpreadsheetApp.getActive().getSheets().map(s => s.getName());
   Logger.log('Abas da planilha: ' + abas.join(', '));
@@ -296,13 +297,16 @@ function salvarLancamento(o, token) {
   const entrada = num_(o.entrada), saida = num_(o.saida), invest = num_(o.invest);
   if (!entrada && !saida && !invest) throw new Error('Informe um valor.');
   if (!String(o.conta || '').trim()) throw new Error('Escolha a conta.');
+  // a categoria pode vir completa ("Study - Church - Alana") ou só a classificação; o responsável vai para a coluna dele
+  const sepCat = separarCat_(o.categoria, lerResponsaveis_());
+  const sep = { classif: classifNova_(sepCat.classif), resp: String(o.resp || '').trim() || sepCat.resp };
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
     const sh = aba_(ABA.LANC);
     const linhaNova = [
       o.id || Utilities.getUuid().slice(0, 8), new Date(), dataDe_(o.data), String(o.conta).trim(), String(o.extrato || '').trim(),
-      entrada || '', saida || '', invest || '', String(o.resp || '').trim(), String(o.categoria || '').trim(),
+      entrada || '', saida || '', invest || '', sep.resp, sep.classif,
       String(o.descricao || '').trim(), String(o.obs || '').trim(), '',
     ];
     if (o.id) {
@@ -381,9 +385,10 @@ function salvarOrcamento(mes, linhas, token) {
   try {
     const sh = aba_(ABA.ORC);
     apagarLinhas_(sh, r => mesStr_(r[0]) === mes);
+    const resps = lerResponsaveis_();
     const novas = (linhas || []).filter(l => l.categoria && num_(l.projetado))
-      .map(l => [mes, String(l.categoria).trim(), l.tipo === 'Receita' ? 'Receita' : 'Despesa', num_(l.projetado)]);
-    if (novas.length) sh.getRange(sh.getLastRow() + 1, 1, novas.length, 4).setNumberFormat('@').setValues(novas);
+      .map(l => { const s = separarCat_(l.categoria, resps); return [mes, classifNova_(s.classif), l.tipo === 'Receita' ? 'Receita' : 'Despesa', num_(l.projetado), s.resp]; });
+    if (novas.length) sh.getRange(sh.getLastRow() + 1, 1, novas.length, 5).setNumberFormat('@').setValues(novas);
     if (novas.length) sh.getRange(sh.getLastRow() - novas.length + 1, 4, novas.length, 1).setNumberFormat('#,##0.00');
   } finally { lock.releaseLock(); }
   return getMes(mes, token);
@@ -524,7 +529,8 @@ function getReceitaDespesa(ano, token) {
     let tipo = Object.keys(ms).map(m => ms[m].tipo).filter(Boolean)[0];
     if (!tipo) { let e = 0, s = 0; Object.keys(ms).forEach(m => { e += ms[m].e; s += ms[m].s; }); tipo = e > s ? 'Receita' : 'Despesa'; }
     const secao = contem(cat, ignorar) ? 'Transferências' : contem(cat, poup) ? 'Poupança' : tipo;
-    const linha = { categoria: cat, pessoa: pessoaDaCategoria_(cat, resps), tipo, meses: {} };
+    const sc = separarCat_(cat, resps);
+    const linha = { categoria: cat, classif: sc.classif || cat, pessoa: sc.resp, grupo: (sc.classif || cat).split(' - ')[0], tipo, meses: {} };
     meses.forEach(m => {
       const x = ms[m]; if (!x) return;
       const r = r2_(tipo === 'Receita' ? x.e - x.s : x.s - x.e);
@@ -539,7 +545,7 @@ function getReceitaDespesa(ano, token) {
     return { mes: m, recebido: { p: r2_(rec.p), r: r2_(rec.r) }, despesa: { p: r2_(desp.p), r: r2_(desp.r), pp: r2_(desp.pp) },
       efetivo: { p: r2_(rec.p - desp.p), r: r2_(rec.r - desp.r) } };
   });
-  const pessoas = cats.map(c => pessoaDaCategoria_(c, resps)).filter((v, i, a) => v && a.indexOf(v) === i).sort();
+  const pessoas = cats.map(c => separarCat_(c, resps).resp).filter((v, i, a) => v && a.indexOf(v) === i).sort();
   return { ano, meses, receitas: secoes.Receita, despesas: secoes.Despesa, poupanca: secoes['Poupança'], transferencias: secoes['Transferências'], totais, pessoas };
 }
 
@@ -730,6 +736,7 @@ function getAno(ano, token) {
 function planejarAnoPelaMedia(ano, token) {
   exigirLogin_(token);
   const base = getAno(ano, token);
+  const resps = lerResponsaveis_();
   const tem = {};
   lerOrcamento_().forEach(o => { tem[o.mes + '|' + o.categoria] = true; });
   const novas = [];
@@ -737,12 +744,12 @@ function planejarAnoPelaMedia(ano, token) {
     if (m.passado) return;
     base.categorias.forEach(c => {
       const v = Math.round(c.media);
-      if (v > 0 && c.categoria !== '(sem categoria)' && !tem[m.mes + '|' + c.categoria]) novas.push([m.mes, c.categoria, 'Despesa', v]);
+      if (v > 0 && c.categoria !== '(sem categoria)' && !tem[m.mes + '|' + c.categoria]) { const sc = separarCat_(c.categoria, resps); novas.push([m.mes, sc.classif, 'Despesa', v, sc.resp]); }
     });
   });
   if (novas.length) {
     const sh = aba_(ABA.ORC);
-    sh.getRange(sh.getLastRow() + 1, 1, novas.length, 4).setNumberFormat('@').setValues(novas);
+    sh.getRange(sh.getLastRow() + 1, 1, novas.length, 5).setNumberFormat('@').setValues(novas);
     sh.getRange(sh.getLastRow() - novas.length + 1, 4, novas.length, 1).setNumberFormat('#,##0.00');
   }
   return getAno(ano, token);
@@ -975,8 +982,9 @@ function adicionarCategoria(nome, token) {
   nome = String(nome || '').trim();
   if (!nome) throw new Error('Digite o nome da categoria.');
   const lista = lerCategorias_();
+  nome = chaveCat_(nome, '', lerResponsaveis_());
   if (lista.some(c => c.toLowerCase() === nome.toLowerCase())) throw new Error('A categoria "' + nome + '" já existe.');
-  gravarColuna_(ABA.CAT, lista.concat([nome]).sort((a, b) => a.localeCompare(b)), false);
+  gravarCategorias_(lista.concat([nome]));
   return getCadastros(token);
 }
 
@@ -988,11 +996,16 @@ function renomearCategoria(de, para, token) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    const resps = lerResponsaveis_();
+    para = chaveCat_(para, '', resps);
     const lista = lerCategorias_().map(c => c === de ? para : c);
     if (lista.indexOf(para) < 0) lista.push(para);
-    gravarColuna_(ABA.CAT, lista.filter((c, i) => lista.indexOf(c) === i).sort((a, b) => a.localeCompare(b)), false);
-    trocarValor_(ABA.LANC, CAMPOS.findIndex(c => c[0] === 'categoria') + 1, de, para);
-    trocarValor_(ABA.ORC, 2, de, para);
+    gravarCategorias_(lista, resps);
+    const a = separarCat_(de, resps), b = separarCat_(para, resps);
+    trocarCategoria_(ABA.LANC, a, b, resps);
+    trocarCategoria_(ABA.ORC, a, b, resps);
+    const cred = SpreadsheetApp.getActive().getSheetByName(ABA.CRED);
+    if (cred) { trocarValor_(ABA.CRED, 4, de, para); trocarValor_(ABA.CRED, 5, de, para); }
   } finally { lock.releaseLock(); }
   return getCadastros(token);
 }
@@ -1000,7 +1013,7 @@ function renomearCategoria(de, para, token) {
 /** Tira a categoria da lista (os lançamentos antigos continuam com ela). */
 function removerCategoria(nome, token) {
   exigirLogin_(token);
-  gravarColuna_(ABA.CAT, lerCategorias_().filter(c => c !== nome), false);
+  gravarCategorias_(lerCategorias_().filter(c => c !== nome));
   return getCadastros(token);
 }
 
@@ -1046,6 +1059,25 @@ function gravarColuna_(nome, lista, cabecalho) {
   if (lista.length) sh.getRange(ini, 1, lista.length, 1).setNumberFormat('@').setValues(lista.map(x => [x]));
 }
 
+/** Troca a classificação (e o responsável) de/para nas linhas que têm exatamente aquela classificação + responsável. */
+function trocarCategoria_(nome, de, para, resps) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(nome);
+  if (!sh || sh.getLastRow() < 2) return;
+  const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  const cC = cab.indexOf('Categoria'), cR = cab.indexOf('Responsável');
+  if (cC < 0) return;
+  const r = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()), v = r.getValues();
+  let mudou = false;
+  v.forEach(x => {
+    const s = separarCat_(x[cC], resps);
+    const resp = s.resp || (cR >= 0 ? String(x[cR]).trim() : '');
+    if (s.classif === de.classif && resp === de.resp) {
+      x[cC] = para.classif; if (cR >= 0 && para.resp) x[cR] = para.resp; mudou = true;
+    }
+  });
+  if (mudou) r.setValues(v);
+}
+
 function trocarValor_(nome, col, de, para) {
   const sh = SpreadsheetApp.getActive().getSheetByName(nome);
   if (!sh || sh.getLastRow() < 2 || col < 1) return;
@@ -1054,6 +1086,114 @@ function trocarValor_(nome, col, de, para) {
   let mudou = false;
   v.forEach(x => { if (String(x[0]).trim() === de) { x[0] = para; mudou = true; } });
   if (mudou) r.setValues(v);
+}
+
+/* ============================== CLASSIFICAÇÃO x RESPONSÁVEL ==============================
+ * Na planilha, a coluna Categoria guarda só a classificação, que pode ser composta ("Study - Church"),
+ * e o responsável fica na coluna Responsável. Dentro do código, a categoria completa é
+ * "classificação - responsável" ("Study - Church - Alana"): é ela que liga lançamentos, projetado e créditos.
+ */
+const PREFIXOS_COMPOSTOS = ['Study', 'Bus']; // "Study Church" vira "Study - Church"
+
+/** {classif, resp}: tira do nome a parte que é um responsável ("Samuel - Church" → Church / Samuel). */
+function separarCat_(nome, resps) {
+  const partes = String(nome || '').split(/\s+-\s+|\.\s+/).map(x => x.trim()).filter(Boolean);
+  let resp = '';
+  for (let i = partes.length - 1; i >= 0 && partes.length > 1; i--) {
+    const r = resps.find(x => semAcento_(x.toLowerCase()) === semAcento_(partes[i].toLowerCase()));
+    if (r) { resp = r; partes.splice(i, 1); break; }
+  }
+  return { classif: partes.join(' - '), resp };
+}
+
+/** Categoria completa: "Study - Church" + "Alana" → "Study - Church - Alana". */
+function juntarCat_(classif, resp) {
+  classif = String(classif || '').trim(); resp = String(resp || '').trim();
+  return !classif ? '' : resp ? classif + ' - ' + resp : classif;
+}
+
+/** Nome antigo ("Samuel - Church", "Study Church - Alana") → classificação nova, já com os níveis separados por " - ". */
+function classifNova_(classif) {
+  let c = String(classif || '').trim();
+  PREFIXOS_COMPOSTOS.forEach(p => { if (new RegExp('^' + p + ' (?!- )', 'i').test(c)) c = p + ' - ' + c.slice(p.length + 1).trim(); });
+  return c;
+}
+
+/** Normaliza qualquer nome (antigo ou novo) para a categoria completa. */
+function chaveCat_(nome, respPadrao, resps) {
+  const s = separarCat_(nome, resps);
+  return juntarCat_(classifNova_(s.classif), s.resp || respPadrao || '');
+}
+
+/** Uma vez só: separa a classificação do responsável em Lançamentos, Orçamento, Categorias e Créditos. */
+function separarCategorias_(forcar) {
+  const cfg = lerConfig_();
+  if (!forcar && /^sim/i.test(String(cfg['Categorias separadas'] || ''))) return 'já feito';
+  const ss = SpreadsheetApp.getActive();
+  const resps = lerResponsaveis_();
+  let n = 0;
+  // Lançamentos: Categoria → só a classificação; Responsável vazio → o da categoria
+  const lanc = ss.getSheetByName(ABA.LANC);
+  if (lanc && lanc.getLastRow() > 1) {
+    const cab = lanc.getRange(1, 1, 1, lanc.getLastColumn()).getValues()[0].map(String);
+    const cC = cab.indexOf('Categoria') + 1, cR = cab.indexOf('Responsável') + 1;
+    const rc = lanc.getRange(2, cC, lanc.getLastRow() - 1, 1), rr = lanc.getRange(2, cR, lanc.getLastRow() - 1, 1);
+    const vc = rc.getValues(), vr = rr.getValues();
+    vc.forEach((x, i) => {
+      const s = separarCat_(x[0], resps);
+      const novo = classifNova_(s.classif);
+      if (novo !== String(x[0]).trim()) { x[0] = novo; n++; }
+      if (s.resp && !String(vr[i][0]).trim()) vr[i][0] = s.resp;
+    });
+    rc.setValues(vc); rr.setValues(vr);
+  }
+  // Orçamento: coluna B só a classificação, coluna E o responsável
+  const orc = ss.getSheetByName(ABA.ORC);
+  if (orc && orc.getLastRow() > 1) {
+    if (orc.getLastColumn() < 5 || String(orc.getRange(1, 5).getValue()) !== 'Responsável') orc.getRange(1, 5).setValue('Responsável').setFontWeight('bold').setBackground('#e6f4ea');
+    const r = orc.getRange(2, 2, orc.getLastRow() - 1, 4), v = r.getValues();
+    v.forEach(x => { const s = separarCat_(x[0], resps); x[0] = classifNova_(s.classif); if (!String(x[3] || '').trim()) x[3] = s.resp; });
+    r.setValues(v);
+  }
+  // Créditos: De / Para ficam com a categoria completa nova
+  const cred = ss.getSheetByName(ABA.CRED);
+  if (cred && cred.getLastRow() > 1) {
+    const r = cred.getRange(2, 4, cred.getLastRow() - 1, 2), v = r.getValues();
+    v.forEach(x => [0, 1].forEach(j => { if (String(x[j]).trim() && x[j] !== GERAL) x[j] = chaveCat_(x[j], '', resps); }));
+    r.setValues(v);
+  }
+  // Categorias: duas colunas, Classificação e Responsável
+  gravarCategorias_(lerCategoriasCru_().map(c => chaveCat_(c, '', resps)), resps);
+  const conf = ss.getSheetByName(ABA.CONFIG);
+  const linhasConf = conf.getDataRange().getValues();
+  const i = linhasConf.findIndex(r => String(r[0]).trim() === 'Categorias separadas');
+  if (i >= 0) conf.getRange(i + 1, 2).setValue('sim');
+  else conf.appendRow(['Categorias separadas', 'sim', 'A coluna Categoria guarda só a classificação; o responsável fica na coluna Responsável.']);
+  return n + ' categorias de lançamentos ajustadas';
+}
+
+/** Grava a aba Categorias com as colunas Classificação e Responsável (lista = categorias completas). */
+function gravarCategorias_(lista, resps) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(ABA.CAT) || ss.insertSheet(ABA.CAT);
+  resps = resps || lerResponsaveis_();
+  const vistos = {};
+  const linhas = lista.filter(c => c && !vistos[c] && (vistos[c] = true)).map(c => { const s = separarCat_(c, resps); return [s.classif, s.resp]; })
+    .sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+  sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 2).clearContent();
+  sh.getRange(1, 1, 1, 2).setValues([['Classificação', 'Responsável']]).setFontWeight('bold').setBackground('#e6f4ea');
+  if (linhas.length) sh.getRange(2, 1, linhas.length, 2).setNumberFormat('@').setValues(linhas);
+  sh.setFrozenRows(1); sh.setFrozenColumns(1);
+}
+
+/** Nomes como estão na aba Categorias (formato antigo de uma coluna ou novo de duas). */
+function lerCategoriasCru_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ABA.CAT);
+  if (!sh || sh.getLastRow() < 1) return [];
+  const fora = ['total', 'total despesas', 'saldo final', 'categoria', 'classificação', 'classificacao'];
+  const v = sh.getRange(1, 1, sh.getLastRow(), Math.max(1, Math.min(sh.getLastColumn(), 2))).getValues();
+  return v.filter(r => fora.indexOf(String(r[0]).trim().toLowerCase()) < 0)
+    .map(r => juntarCat_(String(r[0]).trim(), String(r[1] || '').trim())).filter(Boolean);
 }
 
 /* ============================== API PARA O SITE ============================== */
@@ -1090,6 +1230,7 @@ function doGet() {
 function garantirEstrutura_() {
   const ss = SpreadsheetApp.getActive();
   if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO, ABA.TESTE].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+  if (!/^sim/i.test(String(lerConfig_()['Categorias separadas'] || ''))) separarCategorias_();
 }
 
 function aba_(nome) {
@@ -1111,6 +1252,7 @@ function lerLancamentos_() {
   const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
   const idx = CAMPOS.map(c => cab.indexOf(c[1]));
   const iConf = cab.indexOf('Conferido');
+  const resps = lerResponsaveis_();
   return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().map(r => {
     const l = {};
     CAMPOS.forEach((c, i) => { l[c[0]] = idx[i] >= 0 ? r[idx[i]] : ''; });
@@ -1119,6 +1261,8 @@ function lerLancamentos_() {
     l.data = l.data instanceof Date ? Utilities.formatDate(l.data, tz, 'yyyy-MM-dd') : dataTexto_(l.data);
     l.entrada = num_(l.entrada); l.saida = num_(l.saida); l.invest = num_(l.invest);
     ['conta', 'extrato', 'resp', 'categoria', 'descricao', 'obs', 'origem'].forEach(k => { l[k] = String(l[k] || '').trim(); });
+    l.classif = l.categoria; // na planilha: só a classificação
+    l.categoria = l.classif ? (separarCat_(l.classif, resps).resp ? l.classif : juntarCat_(l.classif, l.resp)) : '';
     l.conferido = iConf >= 0 && /^(ok|sim|x|✔|true)$/i.test(String(r[iConf]).trim());
     return l;
   }).filter(l => l.id && l.data);
@@ -1126,16 +1270,12 @@ function lerLancamentos_() {
 
 function publico_(l) {
   return { id: l.id, data: l.data, conta: l.conta, extrato: l.extrato, entrada: l.entrada, saida: l.saida, invest: l.invest,
-    resp: l.resp, categoria: l.categoria, descricao: l.descricao, obs: l.obs, conferido: !!l.conferido };
+    resp: l.resp, categoria: l.categoria, classif: l.classif, descricao: l.descricao, obs: l.obs, conferido: !!l.conferido };
 }
 
 function lerCategorias_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(ABA.CAT);
-  if (!sh || sh.getLastRow() < 1) return [];
-  const fora = ['total', 'total despesas', 'saldo final', 'categoria'];
   const vistos = {};
-  return sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(r => String(r[0]).trim())
-    .filter(c => c && fora.indexOf(c.toLowerCase()) < 0 && !vistos[c] && (vistos[c] = true));
+  return lerCategoriasCru_().filter(c => !vistos[c] && (vistos[c] = true));
 }
 
 function lerResponsaveis_() {
@@ -1153,7 +1293,11 @@ function lerContas_() {
 }
 
 function lerOrcamento_() {
-  return linhas_(ABA.ORC).map(r => ({ mes: mesStr_(r[0]), categoria: String(r[1] || '').trim(), tipo: String(r[2] || '').trim(), projetado: num_(r[3]) }))
+  const resps = lerResponsaveis_();
+  return linhas_(ABA.ORC).map(r => {
+    const classif = String(r[1] || '').trim(), resp = String(r[4] || '').trim();
+    return { mes: mesStr_(r[0]), categoria: resp && !separarCat_(classif, resps).resp ? juntarCat_(classif, resp) : classif, tipo: String(r[2] || '').trim(), projetado: num_(r[3]) };
+  })
     .filter(o => o.mes && o.categoria);
 }
 

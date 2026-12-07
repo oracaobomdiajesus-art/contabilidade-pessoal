@@ -26,11 +26,11 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 
 | Aba | Colunas |
 |---|---|
-| Lançamentos | ID · Carimbo · Data · Conta · Extrato · Entrada · Saída · Investimento · Responsável · Categoria · Descrição · Obs · Origem |
-| Categorias | Coluna A: a lista de categorias (a mesma da planilha antiga) |
+| Lançamentos | ID · Carimbo · Data · Conta · Extrato · Entrada · Saída · Investimento · Responsável · Categoria (só a classificação, ex.: "Study - Church") · Descrição · Obs · Origem · Conferido |
+| Categorias | Classificação (pode ser composta, ex.: "Study - Church") · Responsável |
 | Responsáveis | Coluna A: Alana, Izaura, Samuel... |
 | Contas | Conta · Responsável · Saldo inicial · Data do saldo inicial |
-| Orçamento | Mês (AAAA-MM) · Categoria · Tipo (Receita/Despesa) · Projetado |
+| Orçamento | Mês (AAAA-MM) · Categoria (classificação) · Tipo (Receita/Despesa) · Projetado · Responsável |
 | Conferência | Mês (AAAA-MM) · Extrato x Planilha · NFs x Planilha · Obs |
 | Créditos | ID · Carimbo · Mês · De · Para · Valor · Obs (créditos passados entre categorias; "(geral)" = fora das categorias) |
 | Preços | ID · Carimbo · Data · Dia · Item · Marca · Local · Unidade · Quantidade · Preço · Promoção · Preço por unidade · Obs · Origem · Dura (dias) |
@@ -69,3 +69,7 @@ Quando mudar o `Code.gs`, faça **Implantar → Gerenciar implantações → ✏
 O site é publicado como Worker com arquivos estáticos (`wrangler.jsonc`). Só o `index.html` vai para o ar;
 o `.assetsignore` deixa de fora o Apps Script, este README e a configuração. Com o repositório ligado ao
 Cloudflare (Workers & Pages → Importar repositório), cada envio para a branch `main` publica o site de novo.
+
+## Classificação e responsável
+
+Na planilha, a coluna Categoria guarda só a classificação (que pode ter partes separadas por " - ", como "Study - Church") e o responsável fica na coluna Responsável. Na primeira vez que o código novo roda (ou ao rodar `prepararTudo`), os nomes antigos como "Samuel - Church" e "Study Church - Alana" são separados automaticamente (Config: "Categorias separadas" = sim).
