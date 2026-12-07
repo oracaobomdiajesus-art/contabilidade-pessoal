@@ -18,7 +18,7 @@
 const ABA = {
   LANC: 'Lançamentos', CAT: 'Categorias', RESP: 'Responsáveis', CONTAS: 'Contas',
   ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config', CRED: 'Créditos',
-  PRECOS: 'Preços', PROMO: 'Dias de promoção',
+  PRECOS: 'Preços', PROMO: 'Dias de promoção', TESTE: 'Testes de marca',
 };
 
 const CAMPOS = [
@@ -32,6 +32,7 @@ const CAB = {
   Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado'],
   Conferência: ['Mês', 'Extrato x Planilha', 'NFs x Planilha', 'Obs'],
   Créditos: ['ID', 'Carimbo', 'Mês', 'De', 'Para', 'Valor', 'Obs'],
+  'Testes de marca': ['ID', 'Carimbo', 'Data', 'Item', 'Marca', 'Quem testou', 'Rendimento', 'Sabor', 'Textura', 'Nota geral', 'Obs'],
   Preços: ['ID', 'Carimbo', 'Data', 'Dia', 'Item', 'Marca', 'Local', 'Unidade', 'Quantidade', 'Preço', 'Promoção', 'Preço por unidade', 'Obs', 'Origem', 'Dura (dias)'],
   'Dias de promoção': ['Local', 'Dia da semana', 'O que costuma ter', 'Obs'],
 };
@@ -771,6 +772,92 @@ function salvarPromocoes(lista, token) {
   return getPrecos(token);
 }
 
+/* ============================== TESTE DE MARCA ==============================
+ * Aba Testes de marca: cada teste dá nota de 1 a 5 em rendimento, sabor e textura.
+ * Nota geral = média das notas preenchidas. O resumo por item junta com o preço por unidade da aba Preços
+ * para mostrar a marca vencedora (maior nota) e a de melhor custo-benefício (mais nota por real).
+ */
+function lerTestes_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const nota = v => { const n = num_(v); return n >= 1 && n <= 5 ? n : null; };
+  return linhas_(ABA.TESTE).filter(r => String(r[0]).trim() && String(r[3]).trim()).map(r => ({
+    id: String(r[0]), data: r[2] instanceof Date ? Utilities.formatDate(r[2], tz, 'yyyy-MM-dd') : dataTexto_(r[2]),
+    item: String(r[3]).trim(), marca: String(r[4] || '').trim(), quem: String(r[5] || '').trim(),
+    rendimento: nota(r[6]), sabor: nota(r[7]), textura: nota(r[8]), geral: num_(r[9]) || null, obs: String(r[10] || ''),
+  }));
+}
+
+function getTestes(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const testes = lerTestes_();
+  const chave = t => semAcento_(String(t).toLowerCase()).replace(/\s+/g, ' ').trim();
+  // preço por unidade médio de cada item+marca, vindo da aba Preços
+  const precos = {};
+  lerPrecos_().forEach(p => { const k = chave(p.item) + '|' + chave(p.marca); (precos[k] = precos[k] || []).push(p); });
+  const media = ls => { const v = ls.filter(x => x != null); return v.length ? Math.round(v.reduce((s, x) => s + x, 0) / v.length * 10) / 10 : null; };
+  const porItem = {};
+  testes.forEach(t => { (porItem[chave(t.item)] = porItem[chave(t.item)] || []).push(t); });
+  const itens = Object.keys(porItem).map(ki => {
+    const ts = porItem[ki];
+    const porMarca = {};
+    ts.forEach(t => { (porMarca[chave(t.marca)] = porMarca[chave(t.marca)] || []).push(t); });
+    const marcas = Object.keys(porMarca).map(km => {
+      const ls = porMarca[km];
+      const ps = precos[ki + '|' + km] || [];
+      const pu = ps.length ? r2_(ps.reduce((s, x) => s + x.pu, 0) / ps.length) : null;
+      const geral = media(ls.map(t => t.geral));
+      return {
+        marca: ls[0].marca || '(sem marca)', n: ls.length, geral,
+        rendimento: media(ls.map(t => t.rendimento)), sabor: media(ls.map(t => t.sabor)), textura: media(ls.map(t => t.textura)),
+        pu, base: ps.length ? ps[0].base : '', pontosPorReal: pu && geral ? Math.round(geral / pu * 100) / 100 : null,
+        obs: ls.map(t => t.obs).filter(Boolean),
+      };
+    }).sort((a, b) => (b.geral || 0) - (a.geral || 0));
+    const comPreco = marcas.filter(m => m.pontosPorReal != null && marcas.every(x => !x.base || !m.base || x.base === m.base));
+    const custo = comPreco.length > 1 ? comPreco.slice().sort((a, b) => b.pontosPorReal - a.pontosPorReal)[0] : null;
+    return { item: ts[0].item, n: ts.length, marcas, vencedora: marcas.length > 1 && marcas[0].geral ? (marcas[1].geral === marcas[0].geral ? 'Empate: ' + marcas.filter(m => m.geral === marcas[0].geral).map(m => m.marca).join(' e ') : marcas[0].marca) : '', custoBeneficio: custo ? custo.marca : '' };
+  }).sort((a, b) => a.item.localeCompare(b.item));
+  const unicos = ls => ls.filter((v, i, a) => v && a.indexOf(v) === i).sort((a, b) => a.localeCompare(b));
+  return {
+    testes: testes.sort((a, b) => b.data.localeCompare(a.data)), itens,
+    nomes: unicos(testes.map(t => t.item).concat(lerPrecos_().map(p => p.item))),
+    marcas: unicos(testes.map(t => t.marca).concat(lerPrecos_().map(p => p.marca))),
+    pessoas: unicos(testes.map(t => t.quem).concat(lerResponsaveis_())),
+    hoje: Utilities.formatDate(new Date(), SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd'),
+  };
+}
+
+function salvarTeste(o, token) {
+  exigirLogin_(token);
+  if (!o || !String(o.item || '').trim()) throw new Error('Digite o item.');
+  if (!String(o.marca || '').trim()) throw new Error('Digite a marca.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(o.data || ''))) throw new Error('Informe a data.');
+  garantirEstrutura_();
+  const nota = v => { const n = Math.round(num_(v)); return n >= 1 && n <= 5 ? n : ''; };
+  const notas = [nota(o.rendimento), nota(o.sabor), nota(o.textura)];
+  const preenchidas = notas.filter(n => n !== '');
+  const geral = preenchidas.length ? Math.round(preenchidas.reduce((s, x) => s + x, 0) / preenchidas.length * 10) / 10 : '';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.TESTE);
+    const linha = [o.id || Utilities.getUuid().slice(0, 8), new Date(), dataDe_(o.data), String(o.item).trim(), String(o.marca).trim(),
+      String(o.quem || '').trim()].concat(notas).concat([geral, String(o.obs || '').trim()]);
+    const n = o.id ? linhaDoId_(sh, o.id) : 0;
+    if (n) sh.getRange(n, 1, 1, linha.length).setValues([linha]); else sh.appendRow(linha);
+  } finally { lock.releaseLock(); }
+  return getTestes(token);
+}
+
+function excluirTeste(id, token) {
+  exigirLogin_(token);
+  const sh = aba_(ABA.TESTE);
+  const n = linhaDoId_(sh, id);
+  if (n) sh.deleteRow(n);
+  return getTestes(token);
+}
+
 /* ============================== CADASTROS (categorias, responsáveis, contas) ============================== */
 
 function getCadastros(token) {
@@ -880,7 +967,7 @@ const API_SITE = {
   getSaldos, getDoces, getConferencia, marcarConferencia,
   getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
   getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
-  getPrecos, salvarPreco, excluirPreco, salvarPromocoes,
+  getPrecos, salvarPreco, excluirPreco, salvarPromocoes, getTestes, salvarTeste, excluirTeste,
 };
 
 function doPost(e) {
@@ -905,7 +992,7 @@ function doGet() {
 
 function garantirEstrutura_() {
   const ss = SpreadsheetApp.getActive();
-  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO, ABA.TESTE].some(n => !ss.getSheetByName(n))) configurarPlanilha();
 }
 
 function aba_(nome) {

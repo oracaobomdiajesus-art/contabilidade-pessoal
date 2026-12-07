@@ -98,6 +98,9 @@
   .credito { display:flex; align-items:center; gap:10px; }
   .credito .corpo { flex:1; min-width:0; }
   .credito .d { font-size:12px; color:#6b7280; white-space:normal; }
+  .estrelas { display:flex; gap:4px; } .estrelas button { flex:1; border:1px solid #e5e7eb; background:#fff; border-radius:10px; padding:8px 0; font-size:15px; font-weight:700; color:#6b7280; }
+  .estrelas button.on { background:#f59e0b; border-color:#f59e0b; color:#fff; }
+  .selo { display:inline-block; font-size:12px; font-weight:700; border-radius:99px; padding:2px 8px; background:#dcfce7; color:#15803d; margin:2px 4px 0 0; }
   .explica { font-size:14px; color:#4b5563; background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:10px 12px; margin-bottom:8px; }
 </style>
 </head>
@@ -126,7 +129,7 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['precos', '🛒 Preços'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['precos', '🛒 Preços'], ['teste', '🧪 Teste de marca'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
 const S = { aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
@@ -194,11 +197,11 @@ function montarNav() {
 }
 function cabecalho() {
   $('cab').hidden = false;
-  const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos'].indexOf(S.aba) >= 0;
+  const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos', 'teste'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
   $('titulo').textContent = S.aba === 'ano' ? 'Ano de ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
   $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas',
-    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', ano: 'Visão do ano e perspectiva' }[S.aba];
+    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', teste: 'Qual marca é melhor e vale mais a pena', ano: 'Visão do ano e perspectiva' }[S.aba];
 }
 function anoAtual() { return S.ano || String(Number(S.ini.hoje.slice(0, 4)) + 1); }
 $('ant').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) - 1); else S.mes = addMes(S.mes, -1); mostrar(); };
@@ -217,7 +220,7 @@ function iniciar() {
 }
 function mostrar() {
   cabecalho();
-  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno, precos: telaPrecos })[S.aba]();
+  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno, precos: telaPrecos, teste: telaTeste })[S.aba]();
 }
 
 /* ---------------- lançar / editar ---------------- */
@@ -618,6 +621,78 @@ function editarPromocoes() {
     const ls = [...document.querySelectorAll('.promoL')].map(d => ({ local: d.querySelector('.prLocal').value.trim(), dia: d.querySelector('.prDia').value,
       oque: d.querySelector('.prOque').value.trim(), obs: d.querySelector('.prObs').value.trim() })).filter(p => p.local);
     api('salvarPromocoes', ls, S.token).then(res => { fechar(); toast('✅ Salvo'); desenharPrecos(res); }).catch(() => {});
+  };
+}
+
+/* ---------------- 🧪 teste de marca ---------------- */
+const CRIT = [['rendimento', 'Rendimento'], ['sabor', 'Sabor'], ['textura', 'Textura']];
+const notaTxt = n => n == null ? '—' : String(n).replace('.', ',');
+function telaTeste() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  api('getTestes', S.token).then(desenharTeste).catch(() => {});
+}
+function desenharTeste(r) {
+  if (S.aba !== 'teste') return;
+  S.testes = r;
+  let html = '<div class="explica">Compre duas ou mais marcas do mesmo item e dê nota de 1 a 5 para <b>rendimento</b>, <b>sabor</b> e <b>textura</b> ' +
+    '(no arroz: se fica soltinho). Escreva o que achou em Observações. O site mostra a marca <b>🏆 vencedora</b> e a de <b>💲 melhor custo-benefício</b>, ' +
+    'usando o preço anotado em 🛒 Preços.</div><button class="btn ve" id="btNovoTeste" style="margin:0 0 8px">+ Novo teste</button>';
+  html += '<h3>Itens testados (' + r.itens.length + ')</h3>' + (r.itens.map((i, k) =>
+    '<div class="card itemTeste" data-k="' + k + '" style="cursor:pointer"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(i.item) + '</b><small style="color:#6b7280">' + i.n + (i.n === 1 ? ' teste' : ' testes') + '</small></div>' +
+    (i.vencedora ? '<span class="selo">🏆 ' + esc(i.vencedora) + '</span>' : '') + (i.custoBeneficio ? '<span class="selo" style="background:#e0f2fe;color:#0369a1">💲 ' + esc(i.custoBeneficio) + '</span>' : '') +
+    '<div class="tab" style="margin-top:6px"><table><tr><th class="tl">Marca</th><th>Nota</th><th>Rend.</th><th>Sabor</th><th>Text.</th><th>Preço</th></tr>' +
+    i.marcas.map(m => '<tr><td class="tl">' + esc(m.marca) + '</td><td><b>' + notaTxt(m.geral) + '</b></td><td>' + notaTxt(m.rendimento) + '</td><td>' + notaTxt(m.sabor) + '</td><td>' + notaTxt(m.textura) + '</td>' +
+      '<td>' + (m.pu ? brl(m.pu) + '/' + esc(unTxt(m.base)) : '—') + '</td></tr>').join('') + '</table></div></div>').join('') ||
+    '<div class="vazio">Nenhum teste ainda. Toque em <b>+ Novo teste</b>.</div>');
+  $('conteudo').innerHTML = html;
+  $('btNovoTeste').onclick = () => formTeste({});
+  document.querySelectorAll('.itemTeste').forEach(el => el.onclick = () => detalheTeste(r.itens[el.dataset.k]));
+}
+function detalheTeste(i) {
+  const ts = S.testes.testes.filter(t => semAc(t.item) === semAc(i.item));
+  let html = '<h2>' + esc(i.item) + '</h2>' +
+    (i.vencedora ? '<span class="selo">🏆 Vencedora: ' + esc(i.vencedora) + '</span>' : '') +
+    (i.custoBeneficio ? '<span class="selo" style="background:#e0f2fe;color:#0369a1">💲 Custo-benefício: ' + esc(i.custoBeneficio) + '</span>' : '') +
+    (!i.custoBeneficio && i.marcas.length > 1 ? '<p style="font-size:13px;color:#6b7280;margin:6px 0">Para saber o custo-benefício, anote em 🛒 Preços o preço de cada marca (com o mesmo nome de item e marca).</p>' : '');
+  html += i.marcas.map(m => '<div class="card"><div style="display:flex;justify-content:space-between"><b>' + esc(m.marca) + '</b><b>nota ' + notaTxt(m.geral) + '</b></div>' +
+    '<small style="color:#6b7280">' + CRIT.map(c => c[1] + ' ' + notaTxt(m[c[0]])).join(' · ') + (m.pu ? ' · ' + brl(m.pu) + '/' + esc(unTxt(m.base)) : '') + '</small>' +
+    (m.obs.length ? m.obs.map(o => '<div style="font-size:14px;margin-top:4px">💬 ' + esc(o) + '</div>').join('') : '') + '</div>').join('');
+  html += '<h3>Testes</h3>' + ts.map(t => '<div class="item regTeste" data-id="' + esc(t.id) + '"><div class="corpo"><div class="n">' + esc(t.marca) + '</div>' +
+    '<div class="d">' + br(t.data) + '/' + t.data.slice(0, 4) + (t.quem ? ' · ' + esc(t.quem) : '') + (t.obs ? ' · ' + esc(t.obs) : '') + '</div></div><b class="valor">' + notaTxt(t.geral) + '</b></div>').join('') +
+    '<button class="btn ve" id="btTesteItem">+ Testar outra marca de ' + esc(i.item) + '</button>';
+  abrir(html);
+  document.querySelectorAll('#mc .regTeste').forEach(el => el.onclick = () => formTeste(ts.find(t => t.id === el.dataset.id)));
+  $('btTesteItem').onclick = () => formTeste({ item: i.item });
+}
+function formTeste(x) {
+  const r = S.testes;
+  const dl = (id, ls) => '<datalist id="' + id + '">' + ls.map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+  const estrelas = c => '<label class="c">' + c[1] + (c[0] === 'textura' ? ' <small style="font-weight:400">(ex.: soltinho, cremoso)</small>' : '') + '</label><div class="estrelas" data-c="' + c[0] + '">' +
+    [1, 2, 3, 4, 5].map(n => '<button type="button" data-n="' + n + '" class="' + (x[c[0]] && n <= x[c[0]] ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+  abrir('<h2>' + (x.id ? 'Editar teste' : 'Novo teste de marca') + '</h2>' +
+    '<label class="c" for="tItem">Item</label><input id="tItem" list="dlTItem" value="' + esc(x.item || '') + '" placeholder="Ex.: Arroz">' + dl('dlTItem', r.nomes) +
+    '<div class="grade2"><div><label class="c" for="tMarca">Marca</label><input id="tMarca" list="dlTMarca" value="' + esc(x.marca || '') + '">' + dl('dlTMarca', r.marcas) + '</div>' +
+    '<div><label class="c" for="tData">Data do teste</label><input id="tData" type="date" value="' + esc(x.data || r.hoje) + '"></div></div>' +
+    '<label class="c" for="tQuem">Quem testou</label><input id="tQuem" list="dlTQuem" value="' + esc(x.quem || '') + '" placeholder="Ex.: Alana, a família">' + dl('dlTQuem', r.pessoas) +
+    '<p style="font-size:13px;color:#6b7280;margin:10px 0 0">Notas: 1 = ruim · 3 = normal · 5 = ótimo. Toque de novo para tirar.</p>' +
+    CRIT.map(estrelas).join('') +
+    '<label class="c" for="tObs">Observações</label><textarea id="tObs" placeholder="Ex.: branquinho, rende bem, solta bem">' + esc(x.obs || '') + '</textarea>' +
+    '<button class="btn ve" id="btSalvarTeste">Salvar teste</button>' + (x.id ? '<button class="btn vm" id="btApagarTeste">Apagar</button>' : ''));
+  document.querySelectorAll('#mc .estrelas').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const n = Number(b.dataset.n), atual = g.querySelectorAll('.on').length;
+    g.querySelectorAll('button').forEach(o => o.classList.toggle('on', n !== atual && Number(o.dataset.n) <= n));
+  }));
+  const nota = c => document.querySelector('#mc .estrelas[data-c="' + c + '"]').querySelectorAll('.on').length || '';
+  $('btSalvarTeste').onclick = () => {
+    const o = { id: x.id || '', item: $('tItem').value.trim(), marca: $('tMarca').value.trim(), data: $('tData').value, quem: $('tQuem').value.trim(),
+      rendimento: nota('rendimento'), sabor: nota('sabor'), textura: nota('textura'), obs: $('tObs').value.trim() };
+    if (!o.item) return toast('Digite o item.');
+    if (!o.marca) return toast('Digite a marca.');
+    api('salvarTeste', o, S.token).then(res => { fechar(); toast('✅ Teste salvo'); desenharTeste(res); }).catch(() => {});
+  };
+  if (x.id) $('btApagarTeste').onclick = e => {
+    if (!e.target.dataset.conf) { e.target.dataset.conf = '1'; e.target.textContent = 'Toque de novo para apagar'; return; }
+    api('excluirTeste', x.id, S.token).then(res => { fechar(); toast('Apagado'); desenharTeste(res); }).catch(() => {});
   };
 }
 
