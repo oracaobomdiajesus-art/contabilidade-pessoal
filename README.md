@@ -12,7 +12,9 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 |---|---|
 | ➕ Lançar | Saída, entrada ou investimento: valor, data, conta, categoria, descrição, responsável, texto do extrato e observação. |
 | 📋 Extrato | Lançamentos do mês, por dia, com filtro por conta. Toque num lançamento para editar ou apagar. |
-| 📊 Mês | Receitas e despesas do mês, Projetado x Realizado por categoria, poupança e transferências. Botão para editar o projetado ou copiar de outro mês. |
+| 📊 Mês | Receitas e despesas do mês, gráfico de pizza das despesas, Projetado x Realizado por categoria, poupança e transferências. Botão para editar o projetado ou copiar de outro mês. |
+| 💰 Créditos | Crédito (direito de uso) de cada categoria com planejado: o que sobra fica guardado para ela nos meses seguintes; gastar a mais diminui. Dá para passar crédito de uma categoria para outra (fica registrado na aba Créditos). |
+| 📅 Ano | Gastos de cada mês do ano (gráfico), média por categoria e perspectiva de gastos do ano. Botão para usar a média como planejado dos meses futuros. |
 | 🏦 Saldos | Saldo de cada conta (saldo inicial + entradas − saídas) e totais por responsável. |
 | 🍫 Doces | Custos e vendas da conta Doces por classificação e mês a mês. |
 | ✅ Conferência | Marca os meses conferidos (extrato x planilha e notas x planilha). |
@@ -28,6 +30,7 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 | Contas | Conta · Responsável · Saldo inicial · Data do saldo inicial |
 | Orçamento | Mês (AAAA-MM) · Categoria · Tipo (Receita/Despesa) · Projetado |
 | Conferência | Mês (AAAA-MM) · Extrato x Planilha · NFs x Planilha · Obs |
+| Créditos | ID · Carimbo · Mês · De · Para · Valor · Obs (créditos passados entre categorias; "(geral)" = fora das categorias) |
 | Config | Ignorar nos totais · Palavras de poupança · Conta dos doces · Dias logado |
 
 As abas antigas (Gastos Diarios Lana, Gastos Diários Samu, Diários Doces...) **não são alteradas**: ficam como arquivo.

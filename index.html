@@ -84,6 +84,21 @@
   .entrar h1 { font-size:24px; text-align:center; margin:0 0 4px; }
   .entrar p { text-align:center; color:#6b7280; margin:0 0 14px; }
   details summary { cursor:pointer; color:#4b5563; font-size:14px; margin-top:16px; }
+  /* gráficos: paleta categórica em ordem fixa (validada), texto sempre nas cores de texto */
+  .viz { --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#9ca3af; }
+  .rosca { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .rosca svg { flex:0 0 150px; }
+  .legenda { flex:1; min-width:180px; font-size:13px; }
+  .legenda div { display:flex; align-items:center; gap:6px; padding:3px 0; }
+  .legenda i { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
+  .legenda span { flex:1; min-width:0; line-height:1.25; }
+  .legenda b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .legenda small { color:#6b7280; width:34px; text-align:right; }
+  .barras text { font-size:10px; fill:#6b7280; }
+  .credito { display:flex; align-items:center; gap:10px; }
+  .credito .corpo { flex:1; min-width:0; }
+  .credito .d { font-size:12px; color:#6b7280; white-space:normal; }
+  .explica { font-size:14px; color:#4b5563; background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:10px 12px; margin-bottom:8px; }
 </style>
 </head>
 <body>
@@ -111,7 +126,7 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
 const S = { aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
@@ -181,11 +196,13 @@ function cabecalho() {
   $('cab').hidden = false;
   const semMes = ['lancar', 'saldos', 'conf', 'cad'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
-  $('titulo').textContent = semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
-  $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas' }[S.aba];
+  $('titulo').textContent = S.aba === 'ano' ? 'Ano de ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
+  $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas',
+    cred: 'Crédito de cada categoria', ano: 'Visão do ano e perspectiva' }[S.aba];
 }
-$('ant').onclick = () => { S.mes = addMes(S.mes, -1); mostrar(); };
-$('prox').onclick = () => { S.mes = addMes(S.mes, 1); mostrar(); };
+function anoAtual() { return S.ano || String(Number(S.ini.hoje.slice(0, 4)) + 1); }
+$('ant').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) - 1); else S.mes = addMes(S.mes, -1); mostrar(); };
+$('prox').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) + 1); else S.mes = addMes(S.mes, 1); mostrar(); };
 
 function iniciar() {
   api('getInicio', S.token).then(r => {
@@ -200,7 +217,7 @@ function iniciar() {
 }
 function mostrar() {
   cabecalho();
-  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad })[S.aba]();
+  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno })[S.aba]();
 }
 
 /* ---------------- lançar / editar ---------------- */
@@ -349,7 +366,7 @@ function desenharMes(r) {
     h += '<tr class="tot"><td class="tl">Total</td><td>' + brl(sp) + '</td><td>' + brl(sr) + '</td><td></td></tr></table></div>';
     return h;
   };
-  html += tabela('Receitas', r.receitas, true) + tabela('Despesas', r.despesas, false);
+  html += graficoRosca(r.despesas) + tabela('Receitas', r.receitas, true) + tabela('Despesas', r.despesas, false);
   const quadro = (titulo, ls) => ls.length ? '<h3>' + titulo + '</h3><div class="tab"><table><tr><th class="tl">Categoria</th><th>Entrou</th><th>Saiu</th></tr>' +
     ls.map(x => '<tr><td class="tl">' + esc(x.categoria) + '</td><td class="ent">' + (x.entrada ? brl(x.entrada) : '') + '</td><td class="sai">' + (x.saida ? brl(x.saida) : '') + '</td></tr>').join('') +
     '</table></div>' : '';
@@ -380,6 +397,141 @@ function editarOrcamento() {
     api('salvarOrcamento', r.mes, ls, S.token).then(x => { fechar(); toast('✅ Projetado salvo'); desenharMes(x); }).catch(() => {});
   };
   if ($('oCopiarBt')) $('oCopiarBt').onclick = () => api('copiarOrcamento', $('oCopiar').value, r.mes, S.token).then(x => { desenharMes(x); editarOrcamento(); toast('Copiado'); }).catch(() => {});
+}
+
+/* ---------------- gráficos ---------------- */
+const CORES = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)'];
+/** Pizza (rosca) das despesas do mês: 7 maiores categorias em ordem fixa de cor + "Outras" em cinza. */
+function graficoRosca(despesas) {
+  const ls = despesas.filter(x => x.realizado > 0);
+  if (!ls.length) return '';
+  const top = ls.slice(0, 7).map((x, i) => ({ nome: x.categoria, v: x.realizado, cor: CORES[i] }));
+  const resto = ls.slice(7).reduce((a, x) => a + x.realizado, 0);
+  if (resto > 0) top.push({ nome: 'Outras (' + (ls.length - 7) + ')', v: resto, cor: 'var(--s8)' });
+  const tot = top.reduce((a, x) => a + x.v, 0);
+  const R = 60, r = 38, cx = 75, cy = 75;
+  let ang = -Math.PI / 2, fatias = '';
+  top.forEach(x => {
+    const a = (x.v / tot) * Math.PI * 2, b = ang + a;
+    const ponto = (raio, t) => (cx + raio * Math.cos(t)).toFixed(2) + ' ' + (cy + raio * Math.sin(t)).toFixed(2);
+    const grande = a > Math.PI ? 1 : 0;
+    const d = top.length === 1 ? 'M' + ponto(R, 0) + 'A' + R + ' ' + R + ' 0 1 1 ' + ponto(R, Math.PI) + 'A' + R + ' ' + R + ' 0 1 1 ' + ponto(R, 0) +
+      'M' + ponto(r, 0) + 'A' + r + ' ' + r + ' 0 1 0 ' + ponto(r, Math.PI) + 'A' + r + ' ' + r + ' 0 1 0 ' + ponto(r, 0) + 'Z'
+      : 'M' + ponto(R, ang) + 'A' + R + ' ' + R + ' 0 ' + grande + ' 1 ' + ponto(R, b) + 'L' + ponto(r, b) + 'A' + r + ' ' + r + ' 0 ' + grande + ' 0 ' + ponto(r, ang) + 'Z';
+    fatias += '<path d="' + d + '" fill="' + x.cor + '" stroke="#fff" stroke-width="2" fill-rule="evenodd"><title>' + esc(x.nome) + ': ' + brl(x.v) + ' (' + Math.round(100 * x.v / tot) + '%)</title></path>';
+    ang = b;
+  });
+  return '<h3>Para onde foi o dinheiro</h3><div class="card viz"><div class="rosca">' +
+    '<svg viewBox="0 0 150 150" width="150" height="150" role="img" aria-label="Despesas do mês por categoria">' + fatias +
+    '<text x="75" y="72" text-anchor="middle" font-size="10" fill="#6b7280">despesas</text><text x="75" y="88" text-anchor="middle" font-size="12" font-weight="700" fill="#1d2330">' + esc(brl(tot).replace(',00', '')) + '</text></svg>' +
+    '<div class="legenda">' + top.map(x => '<div><i style="background:' + x.cor + '"></i><span>' + esc(x.nome) + '</span><b>' + brl(x.v) + '</b><small>' + Math.round(100 * x.v / tot) + '%</small></div>').join('') + '</div></div></div>';
+}
+/** Barras por mês: real (cor cheia) e previsto (mesma cor, clara). */
+function graficoAno(meses) {
+  const max = Math.max(1, ...meses.map(m => Math.max(m.despesas, m.perspectiva)));
+  const W = 340, H = 150, base = 128, larg = W / 12;
+  let barras = '';
+  meses.forEach((m, i) => {
+    const real = m.passado || m.despesas > 0;
+    const v = real ? m.despesas : m.perspectiva;
+    const h = Math.max(v ? 2 : 0, (v / max) * (base - 14));
+    const x = i * larg + 4, w = larg - 8;
+    barras += '<g><title>' + nomeMes(m.mes) + ': ' + (real ? 'gasto ' + brl(m.despesas) : 'previsto ' + brl(m.perspectiva)) + '</title>' +
+      '<rect x="' + x.toFixed(1) + '" y="' + (base - h).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="4" fill="var(--s1)"' + (real ? '' : ' fill-opacity=".35"') + '></rect>' +
+      '<rect x="' + (i * larg).toFixed(1) + '" y="0" width="' + larg.toFixed(1) + '" height="' + H + '" fill="transparent"></rect>' +
+      '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (base + 14) + '" text-anchor="middle">' + MESES[i].slice(0, 3) + '</text></g>';
+  });
+  return '<div class="card viz"><svg class="barras" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Despesas por mês">' +
+    '<line x1="0" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="#e5e7eb"></line>' + barras + '</svg>' +
+    '<div class="legenda" style="display:flex;gap:14px"><div><i style="background:var(--s1)"></i>Gasto</div><div><i style="background:var(--s1);opacity:.35"></i>Previsto</div></div></div>';
+}
+
+/* ---------------- créditos por categoria ---------------- */
+function telaCred() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  const mes = S.mes;
+  api('getCreditos', mes, S.token).then(r => { if (mes === S.mes && S.aba === 'cred') desenharCred(r); }).catch(() => {});
+}
+function desenharCred(r) {
+  S.cred = r;
+  let html = '<div class="explica">Cada categoria com valor <b>planejado</b> ganha um crédito: o que sobra no mês fica guardado para ela, ' +
+    'mesmo que o dinheiro volte para a conta. Se gastar a mais, o crédito diminui. Você pode passar crédito de uma categoria para outra.</div>';
+  if (!r.linhas.length) {
+    html += '<div class="vazio">Nenhuma categoria tem valor planejado ainda.<br>Abra <b>📊 Mês</b> e toque em <b>✏️ Editar projetado</b> para definir quanto cada categoria pode gastar.</div>';
+    $('conteudo').innerHTML = html; return;
+  }
+  html += '<div class="kpis k2"><div class="kpi"><span>Crédito disponível em ' + nomeMes(r.mes) + '</span><b class="' + (r.total >= 0 ? 'ent' : 'sai') + '">' + brl(r.total) + '</b></div>' +
+    '<div class="kpi" style="display:flex;align-items:center"><button class="btn ve" style="margin:0" id="btPassar">↔ Passar crédito</button></div></div>';
+  html += '<h3>Categorias</h3>' + r.linhas.map((l, i) => '<div class="item credito" data-i="' + i + '"><div class="corpo"><div class="n">' + esc(l.categoria) + '</div>' +
+    '<div class="d">guardado ' + brl(l.acumulado) + ' · planejado ' + brl(l.planejado) + ' · gasto ' + brl(l.gasto) + (l.movido ? ' · passado ' + brl(l.movido) : '') + '</div></div>' +
+    '<b class="valor ' + (l.disponivel >= 0 ? 'ent' : 'sai') + '">' + brl(l.disponivel) + '</b></div>').join('');
+  if (r.movimentos.length) html += '<h3>Créditos passados</h3><div class="card">' + r.movimentos.map(m =>
+    '<div class="linha"><span style="flex:1">' + nomeMes(m.mes) + ': ' + esc(m.de) + ' → ' + esc(m.para) + (m.obs ? '<br><small style="color:#6b7280">' + esc(m.obs) + '</small>' : '') + '</span>' +
+    '<b class="valor">' + brl(m.valor) + '</b><button class="chip remMov" data-id="' + esc(m.id) + '">🗑️</button></div>').join('') + '</div>';
+  $('conteudo').innerHTML = html;
+  $('btPassar').onclick = () => passarCredito();
+  document.querySelectorAll('.credito').forEach(el => el.onclick = () => historicoCred(r.linhas[el.dataset.i]));
+  document.querySelectorAll('.remMov').forEach(b => b.onclick = () => {
+    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Apagar?'; return; }
+    api('excluirMovCredito', b.dataset.id, S.mes, S.token).then(desenharCred).catch(() => {});
+  });
+}
+function historicoCred(l) {
+  abrir('<h2>' + esc(l.categoria) + '</h2><p style="margin:0 0 6px;color:#6b7280;font-size:14px">Crédito disponível em ' + nomeMes(S.mes) + ': <b>' + brl(l.disponivel) + '</b></p>' +
+    '<div class="tab"><table><tr><th class="tl">Mês</th><th>Planejado</th><th>Gasto</th><th>Passado</th><th>Guardado</th></tr>' +
+    l.historico.map(h => '<tr><td class="tl">' + nomeMes(h.mes) + '</td><td>' + brl(h.planejado) + '</td><td>' + brl(h.gasto) + '</td><td>' + (h.movido ? brl(h.movido) : '') + '</td>' +
+      '<td class="' + (h.saldo >= 0 ? 'ent' : 'sai') + '">' + brl(h.saldo) + '</td></tr>').join('') + '</table></div>' +
+    (l.historico.length ? '' : '<div class="vazio">O crédito desta categoria começa em ' + nomeMes(l.desde) + '.</div>') +
+    '<button class="btn ve" id="btPassarDe">↔ Passar crédito desta categoria</button>');
+  $('btPassarDe').onclick = () => passarCredito(l.categoria);
+}
+function passarCredito(de) {
+  const comCredito = S.cred.linhas.map(l => l.categoria);
+  const todas = comCredito.concat(S.ini.categorias.filter(c => comCredito.indexOf(c) < 0));
+  const op = (lista, sel) => lista.map(c => '<option' + (c === sel ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+  abrir('<h2>Passar crédito</h2><p style="margin:0;color:#6b7280;font-size:14px">"(geral)" é o dinheiro fora das categorias: use para dar crédito extra ou para devolver crédito.</p>' +
+    '<label class="c" for="pDe">De</label><select id="pDe">' + op(['(geral)'].concat(comCredito), de || comCredito[0]) + '</select>' +
+    '<label class="c" for="pPara">Para</label><select id="pPara">' + op(['(geral)'].concat(todas), '') + '</select>' +
+    '<label class="c" for="pValor">Valor (R$)</label><input id="pValor" class="grande" inputmode="decimal" placeholder="0,00">' +
+    '<label class="c" for="pObs">Motivo (opcional)</label><input id="pObs" placeholder="Ex.: sobrou do lanche, usei na farmácia">' +
+    '<button class="btn ve" id="btPassarOk">Passar crédito em ' + nomeMes(S.mes) + '</button>');
+  $('btPassarOk').onclick = () => {
+    const o = { de: $('pDe').value, para: $('pPara').value, valor: numero($('pValor').value), obs: $('pObs').value, mes: S.mes };
+    if (o.de === o.para) return toast('Escolha categorias diferentes.');
+    if (!o.valor) return toast('Digite o valor.');
+    api('transferirCredito', o, S.token).then(r => { fechar(); toast('✅ Crédito passado'); desenharCred(r); }).catch(() => {});
+  };
+}
+
+/* ---------------- visão anual ---------------- */
+function telaAno() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  const ano = anoAtual();
+  api('getAno', ano, S.token).then(r => { if (ano === anoAtual() && S.aba === 'ano') desenharAno(r); }).catch(() => {});
+}
+function desenharAno(r) {
+  const t = r.tot;
+  const futuro = r.meses.some(m => !m.passado);
+  const base = r.mesesBase.length ? nomeMes(r.mesesBase[0]) + ' a ' + nomeMes(r.mesesBase[r.mesesBase.length - 1]) : '';
+  let html = '<div class="kpis">' +
+    '<div class="kpi"><span>Gasto até agora</span><b class="sai">' + brl(t.despesas) + '</b></div>' +
+    '<div class="kpi"><span>Perspectiva de gastos no ano</span><b>' + brl(t.perspectiva) + '</b><small>' + brl(t.perspectiva / 12) + ' por mês</small></div>' +
+    '<div class="kpi"><span>Receitas até agora</span><b class="ent">' + brl(t.receitas) + '</b>' + (t.planReceitas ? '<small>planejado ' + brl(t.planReceitas) + '</small>' : '') + '</div></div>';
+  html += '<div class="explica" style="margin-top:8px">Como a perspectiva é calculada, mês a mês: usa o <b>planejado</b> quando existe; se o mês já passou, usa o <b>gasto real</b>; ' +
+    'senão, usa a <b>média por mês</b> dos últimos meses com lançamentos' + (base ? ' (' + base + ')' : '') + '. Transferências entre contas e poupança ficam de fora.</div>';
+  html += '<h3>Gastos por mês</h3>' + graficoAno(r.meses);
+  html += '<h3>Por categoria</h3><div class="tab"><table><tr><th class="tl">Categoria</th><th>Média/mês</th><th>Gasto no ano</th><th>Perspectiva</th></tr>' +
+    r.categorias.map(c => '<tr><td class="tl">' + esc(c.categoria) + '</td><td>' + brl(c.media) + '</td><td>' + (c.real ? brl(c.real) : '') + '</td><td><b>' + brl(c.perspectiva) + '</b></td></tr>').join('') +
+    '<tr class="tot"><td class="tl">Total</td><td>' + brl(r.categorias.reduce((a, c) => a + c.media, 0)) + '</td><td>' + brl(t.despesas) + '</td><td>' + brl(t.perspectiva) + '</td></tr></table></div>';
+  if (r.categorias.some(c => c.categoria === '(sem categoria)')) html += '<div class="aviso">"(sem categoria)" são lançamentos ainda sem categoria (a maioria do extrato do Itaú). Classificar esses lançamentos deixa a perspectiva mais certa.</div>';
+  if (futuro) html += '<button class="btn sec" id="btPlanAno">📝 Usar a média como planejado de ' + r.ano + '</button>' +
+    '<p style="color:#6b7280;font-size:13px;margin:6px 2px">Preenche o planejado dos meses que ainda não chegaram, só nas categorias que ainda não têm valor. Depois você ajusta mês a mês em 📊 Mês.</p>';
+  $('conteudo').innerHTML = html;
+  if (futuro) $('btPlanAno').onclick = () => {
+    const b = $('btPlanAno');
+    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Toque de novo para confirmar'; return; }
+    api('planejarAnoPelaMedia', r.ano, S.token).then(x => { toast('✅ Planejado preenchido'); desenharAno(x); }).catch(() => {});
+  };
 }
 
 /* ---------------- saldos ---------------- */

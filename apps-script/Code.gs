@@ -17,7 +17,7 @@
 
 const ABA = {
   LANC: 'Lançamentos', CAT: 'Categorias', RESP: 'Responsáveis', CONTAS: 'Contas',
-  ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config',
+  ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config', CRED: 'Créditos',
 };
 
 const CAMPOS = [
@@ -30,6 +30,7 @@ const CAB = {
   Contas: ['Conta', 'Responsável', 'Saldo inicial', 'Data do saldo inicial'],
   Orçamento: ['Mês', 'Categoria', 'Tipo', 'Projetado'],
   Conferência: ['Mês', 'Extrato x Planilha', 'NFs x Planilha', 'Obs'],
+  Créditos: ['ID', 'Carimbo', 'Mês', 'De', 'Para', 'Valor', 'Obs'],
 };
 
 const CONTAS_PADRAO = [
@@ -88,6 +89,7 @@ function configurarPlanilha() {
     const s = ss.getSheetByName(nome) || ss.insertSheet(nome);
     if (s.getLastRow() === 0) { cabecalho(s, CAB[nome]); s.setFrozenRows(1); }
     if (nome === ABA.ORC || nome === ABA.CONF) s.getRange('A:A').setNumberFormat('@');
+    if (nome === ABA.CRED) s.getRange('C:C').setNumberFormat('@');
   });
 
   const contas = ss.getSheetByName(ABA.CONTAS);
@@ -467,6 +469,186 @@ function marcarConferencia(mes, campo, valor, token) {
   return getConferencia(token);
 }
 
+/* ============================== CRÉDITOS POR CATEGORIA (envelopes) ==============================
+ * Cada categoria com valor planejado (aba Orçamento) ganha, a cada mês, planejado − gasto.
+ * Sobrou → vira crédito (direito de uso) que fica guardado para os meses seguintes, mesmo que o dinheiro
+ * volte para a conta geral. Gastou a mais → o crédito diminui. A conta começa no 1º mês em que a categoria
+ * teve planejado. Créditos podem ser passados de uma categoria para outra (aba Créditos).
+ * "(geral)" = fora das categorias: dar crédito vindo do geral ou devolver crédito para o geral.
+ */
+const GERAL = '(geral)';
+
+/** Gasto líquido (saídas − entradas) por mês e categoria, sem transferências entre contas. */
+function gastosPorMes_() {
+  const ignorar = lista_(lerConfig_()['Ignorar nos totais']);
+  const fora = cat => ignorar.some(p => semAcento_(cat.toLowerCase()).indexOf(semAcento_(p.toLowerCase())) >= 0);
+  const g = {};
+  lerLancamentos_().forEach(l => {
+    const cat = l.categoria || '(sem categoria)';
+    if (fora(cat)) return;
+    const m = l.data.slice(0, 7);
+    const x = (g[m] = g[m] || {})[cat] = (g[m] || {})[cat] || { entrada: 0, saida: 0 };
+    x.entrada += l.entrada; x.saida += l.saida;
+  });
+  return g;
+}
+
+function lerMovCredito_() {
+  return linhas_(ABA.CRED).filter(r => String(r[0]).trim()).map(r => ({
+    id: String(r[0]), carimbo: r[1] instanceof Date ? r[1].getTime() : 0, mes: mesStr_(r[2]),
+    de: String(r[3] || '').trim(), para: String(r[4] || '').trim(), valor: num_(r[5]), obs: String(r[6] || ''),
+  })).filter(m => m.mes && m.valor);
+}
+
+/** Créditos de todas as categorias planejadas, vistos a partir do mês "mes" (AAAA-MM). */
+function getCreditos(mes, token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const orc = lerOrcamento_().filter(o => o.tipo !== 'Receita');
+  const gastos = gastosPorMes_();
+  const movs = lerMovCredito_();
+  const proj = {}, inicio = {};
+  orc.forEach(o => {
+    (proj[o.categoria] = proj[o.categoria] || {})[o.mes] = (proj[o.categoria][o.mes] || 0) + o.projetado;
+    if (!inicio[o.categoria] || o.mes < inicio[o.categoria]) inicio[o.categoria] = o.mes;
+  });
+  const cats = {};
+  Object.keys(proj).forEach(c => { cats[c] = true; });
+  movs.forEach(m => { [m.de, m.para].forEach(c => { if (c && c !== GERAL) cats[c] = true; }); });
+  const gasto = (c, m) => { const x = (gastos[m] || {})[c]; return x ? x.saida - x.entrada : 0; };
+
+  const linhas = Object.keys(cats).map(c => {
+    let acumulado = 0, historico = [];
+    const ini = inicio[c] || movs.filter(m => m.de === c || m.para === c).reduce((a, m) => !a || m.mes < a ? m.mes : a, '');
+    for (let m = ini; m && m < mes; m = proxMes_(m)) {
+      const p = (proj[c] || {})[m] || 0, g = gasto(c, m);
+      const t = movs.filter(x => x.mes === m).reduce((s, x) => s + (x.para === c ? x.valor : 0) - (x.de === c ? x.valor : 0), 0);
+      acumulado += p - g + t;
+      historico.push({ mes: m, planejado: r2_(p), gasto: r2_(g), movido: r2_(t), saldo: r2_(acumulado) });
+    }
+    const planejado = (proj[c] || {})[mes] || 0, gastoMes = gasto(c, mes);
+    const movidoMes = movs.filter(x => x.mes === mes).reduce((s, x) => s + (x.para === c ? x.valor : 0) - (x.de === c ? x.valor : 0), 0);
+    return {
+      categoria: c, acumulado: r2_(acumulado), planejado: r2_(planejado), gasto: r2_(gastoMes), movido: r2_(movidoMes),
+      disponivel: r2_(acumulado + planejado - gastoMes + movidoMes), desde: ini, historico: historico.slice(-12).reverse(),
+    };
+  }).sort((a, b) => b.disponivel - a.disponivel);
+  return {
+    mes, linhas,
+    total: r2_(linhas.reduce((s, l) => s + l.disponivel, 0)),
+    movimentos: movs.sort((a, b) => b.mes.localeCompare(a.mes) || b.carimbo - a.carimbo).slice(0, 50),
+  };
+}
+
+/** Passa crédito de uma categoria para outra (ou de/para o geral) no mês informado. */
+function transferirCredito(o, token) {
+  exigirLogin_(token);
+  const valor = num_(o && o.valor);
+  if (!valor || valor < 0) throw new Error('Digite um valor maior que zero.');
+  if (!o.de || !o.para || o.de === o.para) throw new Error('Escolha duas categorias diferentes.');
+  if (!/^\d{4}-\d{2}$/.test(String(o.mes))) throw new Error('Mês inválido.');
+  garantirEstrutura_();
+  aba_(ABA.CRED).appendRow([Utilities.getUuid().slice(0, 8), new Date(), o.mes, String(o.de).trim(), String(o.para).trim(), valor, String(o.obs || '').trim()]);
+  return getCreditos(o.mesTela || o.mes, token);
+}
+
+function excluirMovCredito(id, mesTela, token) {
+  exigirLogin_(token);
+  apagarLinhas_(aba_(ABA.CRED), r => String(r[0]) === String(id));
+  return getCreditos(mesTela, token);
+}
+
+/* ============================== VISÃO ANUAL ============================== */
+
+/**
+ * Ano (AAAA): receitas e despesas de cada mês (real e planejado) e, por categoria de despesa,
+ * o total real do ano, a média mensal dos últimos 12 meses com dados e a perspectiva para o ano.
+ * Perspectiva de um mês = planejado (se houver) → real (se o mês já passou) → média dos últimos meses.
+ */
+function getAno(ano, token) {
+  exigirLogin_(token);
+  ano = String(ano);
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const hoje = Utilities.formatDate(new Date(), tz, 'yyyy-MM');
+  const poup = lista_(lerConfig_()['Palavras de poupança']);
+  const ehPoup = c => poup.some(p => semAcento_(c.toLowerCase()).indexOf(semAcento_(p.toLowerCase())) >= 0);
+  const gastos = gastosPorMes_();
+  const orc = lerOrcamento_();
+  const mesesDados = Object.keys(gastos).filter(m => m < hoje).sort().slice(-12);
+
+  // receita x despesa de cada categoria em cada mês (mesma regra do resumo do mês)
+  const tipoDe = {};
+  orc.forEach(o => { tipoDe[o.categoria] = o.tipo; });
+  const despesaDe = (c, x) => (tipoDe[c] || (x.entrada > x.saida ? 'Receita' : 'Despesa')) === 'Despesa';
+
+  const cats = {};
+  const pega = c => cats[c] = cats[c] || { categoria: c, real: 0, media: 0, perspectiva: 0, planejado: 0 };
+  // média mensal dos últimos meses com dados
+  mesesDados.forEach(m => Object.keys(gastos[m]).forEach(c => {
+    const x = gastos[m][c];
+    if (ehPoup(c) || !despesaDe(c, x)) return;
+    pega(c).media += (x.saida - x.entrada) / mesesDados.length;
+  }));
+  const meses = [];
+  for (let i = 1; i <= 12; i++) {
+    const m = ano + '-' + String(i).padStart(2, '0');
+    let receitas = 0, despesas = 0, planDesp = 0, planRec = 0;
+    Object.keys(gastos[m] || {}).forEach(c => {
+      const x = gastos[m][c];
+      if (ehPoup(c)) return;
+      if (despesaDe(c, x)) { despesas += x.saida - x.entrada; pega(c).real += x.saida - x.entrada; }
+      else receitas += x.entrada - x.saida;
+    });
+    const planM = {};
+    orc.filter(o => o.mes === m).forEach(o => {
+      if (o.tipo === 'Receita') planRec += o.projetado;
+      else { planDesp += o.projetado; planM[o.categoria] = (planM[o.categoria] || 0) + o.projetado; pega(o.categoria).planejado += o.projetado; }
+    });
+    // perspectiva por categoria neste mês
+    let persp = 0;
+    Object.keys(cats).concat(Object.keys(planM)).filter((c, k, a) => a.indexOf(c) === k).forEach(c => {
+      const x = (gastos[m] || {})[c];
+      const v = planM[c] !== undefined ? planM[c] : m < hoje ? (x && despesaDe(c, x) ? x.saida - x.entrada : 0) : pega(c).media;
+      pega(c).perspectiva += v; persp += v;
+    });
+    meses.push({ mes: m, receitas: r2_(receitas), despesas: r2_(despesas), planReceitas: r2_(planRec), planDespesas: r2_(planDesp),
+      perspectiva: r2_(persp), passado: m < hoje });
+  }
+  const linhas = Object.keys(cats).map(c => {
+    const x = cats[c];
+    return { categoria: c, real: r2_(x.real), media: r2_(x.media), perspectiva: r2_(x.perspectiva), planejado: r2_(x.planejado) };
+  }).filter(x => x.real || x.media || x.perspectiva || x.planejado).sort((a, b) => b.perspectiva - a.perspectiva);
+  const soma = k => r2_(meses.reduce((s, m) => s + m[k], 0));
+  return {
+    ano, hoje, mesesBase: mesesDados, meses, categorias: linhas,
+    tot: { receitas: soma('receitas'), despesas: soma('despesas'), planReceitas: soma('planReceitas'), planDespesas: soma('planDespesas'), perspectiva: soma('perspectiva') },
+  };
+}
+
+/** Preenche o planejado de cada mês do ano com a média mensal de cada categoria (só onde ainda não tem). */
+function planejarAnoPelaMedia(ano, token) {
+  exigirLogin_(token);
+  const base = getAno(ano, token);
+  const tem = {};
+  lerOrcamento_().forEach(o => { tem[o.mes + '|' + o.categoria] = true; });
+  const novas = [];
+  base.meses.forEach(m => {
+    if (m.passado) return;
+    base.categorias.forEach(c => {
+      const v = Math.round(c.media);
+      if (v > 0 && c.categoria !== '(sem categoria)' && !tem[m.mes + '|' + c.categoria]) novas.push([m.mes, c.categoria, 'Despesa', v]);
+    });
+  });
+  if (novas.length) {
+    const sh = aba_(ABA.ORC);
+    sh.getRange(sh.getLastRow() + 1, 1, novas.length, 4).setNumberFormat('@').setValues(novas);
+    sh.getRange(sh.getLastRow() - novas.length + 1, 4, novas.length, 1).setNumberFormat('#,##0.00');
+  }
+  return getAno(ano, token);
+}
+
+function proxMes_(m) { const p = m.split('-').map(Number); return p[1] === 12 ? (p[0] + 1) + '-01' : p[0] + '-' + String(p[1] + 1).padStart(2, '0'); }
+
 /* ============================== CADASTROS (categorias, responsáveis, contas) ============================== */
 
 function getCadastros(token) {
@@ -575,6 +757,7 @@ const API_SITE = {
   login, getInicio, listar, salvarLancamento, excluirLancamento, getMes, salvarOrcamento, copiarOrcamento,
   getSaldos, getDoces, getConferencia, marcarConferencia,
   getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
+  getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
 };
 
 function doPost(e) {
@@ -599,7 +782,7 @@ function doGet() {
 
 function garantirEstrutura_() {
   const ss = SpreadsheetApp.getActive();
-  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED].some(n => !ss.getSheetByName(n))) configurarPlanilha();
 }
 
 function aba_(nome) {
