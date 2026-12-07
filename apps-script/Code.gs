@@ -576,6 +576,55 @@ function getEntradaSaida(conta, token) {
     lancamentos: ls.map(l => ({ id: l.id, data: l.data, entrada: l.entrada, saida: l.saida, descricao: l.descricao || l.extrato, categoria: l.categoria })) };
 }
 
+/* ============================== A RECEBER ==============================
+ * Receita planejada (aba Orçamento, Tipo = Receita) que já venceu e ainda não entrou fica "a receber".
+ * A conta é acumulada: tudo o que era para ter entrado desde o 1º mês planejado − tudo o que entrou naquela categoria.
+ * Assim, um pagamento atrasado (ex.: julho pago em dezembro) baixa o que está a receber, sem contar em dobro.
+ * Também mostra, por pessoa, quanto ela recebeu e quanto gastou no mesmo período (gasto acima do recebido = adiantado).
+ */
+function getAReceber(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const hoje = Utilities.formatDate(new Date(), tz, 'yyyy-MM');
+  const cfg = lerConfig_();
+  const contem = (cat, palavras) => palavras.some(p => semAcento_(cat.toLowerCase()).indexOf(semAcento_(p.toLowerCase())) >= 0);
+  const fora = cat => contem(cat, lista_(cfg['Ignorar nos totais'])) || contem(cat, lista_(cfg['Palavras de poupança']));
+  const resps = lerResponsaveis_();
+  const lanc = lerLancamentos_();
+  const orcRec = lerOrcamento_().filter(o => o.tipo === 'Receita' && o.mes < hoje); // só meses que já passaram
+  const porCat = {};
+  orcRec.forEach(o => {
+    const x = porCat[o.categoria] = porCat[o.categoria] || { categoria: o.categoria, desde: o.mes, ate: o.mes, previsto: 0, meses: {} };
+    x.previsto += o.projetado; x.meses[o.mes] = (x.meses[o.mes] || 0) + o.projetado;
+    if (o.mes < x.desde) x.desde = o.mes; if (o.mes > x.ate) x.ate = o.mes;
+  });
+  const itens = Object.keys(porCat).map(c => {
+    const x = porCat[c];
+    const ls = lanc.filter(l => l.categoria === c && l.data.slice(0, 7) >= x.desde);
+    const recebido = r2_(soma_(ls, 'entrada') - soma_(ls, 'saida'));
+    const falta = r2_(Math.max(0, x.previsto - recebido));
+    // quais meses ainda estão em aberto: o que entrou paga os meses mais antigos primeiro
+    let sobra = recebido; const abertos = [];
+    Object.keys(x.meses).sort().forEach(m => { const v = x.meses[m]; if (sobra >= v - 0.005) sobra -= v; else { abertos.push({ mes: m, valor: r2_(v - Math.max(0, sobra)) }); sobra = 0; } });
+    const sc = separarCat_(c, resps);
+    return { categoria: c, classif: sc.classif, pessoa: sc.resp, desde: x.desde, previsto: r2_(x.previsto), recebido, falta, abertos };
+  }).filter(x => x.previsto > 0).sort((a, b) => b.falta - a.falta);
+  // por pessoa: recebido x gasto desde o 1º mês com receita planejada
+  const pessoas = {};
+  itens.forEach(i => { if (!i.pessoa) return; const p = pessoas[i.pessoa] = pessoas[i.pessoa] || { pessoa: i.pessoa, desde: i.desde, previsto: 0, recebido: 0, falta: 0 }; p.previsto += i.previsto; p.recebido += i.recebido; p.falta += i.falta; if (i.desde < p.desde) p.desde = i.desde; });
+  const receitaCat = {};
+  lerOrcamento_().forEach(o => { if (o.tipo === 'Receita') receitaCat[o.categoria] = true; });
+  const lista = Object.keys(pessoas).map(k => {
+    const p = pessoas[k];
+    const gasto = lanc.filter(l => l.data.slice(0, 7) >= p.desde && l.categoria && !fora(l.categoria) && !receitaCat[l.categoria] && separarCat_(l.categoria, resps).resp === k)
+      .reduce((s, l) => s + l.saida - l.entrada, 0);
+    return { pessoa: k, desde: p.desde, previsto: r2_(p.previsto), recebido: r2_(p.recebido), falta: r2_(p.falta), gasto: r2_(gasto),
+      adiantado: r2_(Math.max(0, gasto - p.recebido)) };
+  });
+  return { itens, pessoas: lista, total: r2_(itens.reduce((s, i) => s + i.falta, 0)), ate: hoje };
+}
+
 /* ============================== CRÉDITOS POR CATEGORIA (envelopes) ==============================
  * Cada categoria com valor planejado (aba Orçamento) ganha, a cada mês, planejado − gasto.
  * Sobrou → vira crédito (direito de uso) que fica guardado para os meses seguintes, mesmo que o dinheiro
@@ -1203,7 +1252,7 @@ const API_SITE = {
   getSaldos, getDoces, getConferencia, marcarConferencia,
   getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
   getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
-  getReceitaDespesa, marcarLancConferido, getEntradaSaida,
+  getReceitaDespesa, marcarLancConferido, getEntradaSaida, getAReceber,
   getPrecos, salvarPreco, excluirPreco, salvarPromocoes, getTestes, salvarTeste, excluirTeste,
 };
 

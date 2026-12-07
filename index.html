@@ -882,7 +882,22 @@ function telaSaldos() {
       r.resp.map(x => '<tr><td class="tl">' + esc(x.resp) + '</td><td>' + brl(x.entrada) + '</td><td>' + brl(x.saida) + '</td><td class="' + (x.saldo >= 0 ? 'ent' : 'sai') + '">' + brl(x.saldo) + '</td></tr>').join('') + '</table></div>';
     const conta = S.contaES || (r.contas[0] || {}).conta || '';
     html += '<h3>Entrada x Saída</h3><div class="chips">' + r.contas.map(c => '<button class="chip contaES' + (c.conta === conta ? ' on' : '') + '" data-c="' + esc(c.conta) + '">' + esc(c.conta) + '</button>').join('') + '</div><div id="es" style="margin-top:8px"><div class="vazio">Carregando…</div></div>';
+    html = '<div id="aReceber"></div>' + html;
     $('conteudo').innerHTML = html;
+    api('getAReceber', S.token).then(x => {
+      if (!$('aReceber') || !x.itens.length) return;
+      const nm = m => MESES[Number(m.slice(5, 7)) - 1].slice(0, 3) + '/' + m.slice(2, 4);
+      $('aReceber').innerHTML = '<h3>💵 A receber</h3>' + x.itens.map(i => '<div class="card"><div class="linha"><b>' + esc(i.classif) + (i.pessoa ? ' · ' + esc(i.pessoa) : '') + '</b>' +
+          '<b class="valor ' + (i.falta ? 'sai' : 'ent') + '">' + (i.falta ? 'falta ' + brl(i.falta) : '✓ em dia') + '</b></div>' +
+          '<div style="font-size:13px;color:#6b7280">Desde ' + nm(i.desde) + ': previsto ' + brl(i.previsto) + ' · recebido ' + brl(i.recebido) +
+          (i.abertos.length ? '<br>Meses em aberto: <b>' + i.abertos.map(a => nm(a.mes) + (a.valor < 199.99 ? ' (' + brl(a.valor) + ')' : '')).join(', ') + '</b>' : '') + '</div></div>').join('') +
+        x.pessoas.map(p => '<div class="card"><b>' + esc(p.pessoa) + ' desde ' + nm(p.desde) + '</b>' +
+          '<div class="linha"><span>Recebeu</span><b class="ent">' + brl(p.recebido) + '</b></div>' +
+          '<div class="linha"><span>Ainda a receber</span><b>' + brl(p.falta) + '</b></div>' +
+          '<div class="linha"><span>Gastou (despesas dela' + (p.pessoa === 'Alana' ? '' : '/dele') + ')</span><b class="sai">' + brl(p.gasto) + '</b></div>' +
+          (p.adiantado ? '<div class="linha"><span>Gastou a mais do que recebeu (adiantado)</span><b class="sai">' + brl(p.adiantado) + '</b></div>' : '') +
+          '<small style="color:#6b7280">Quando o pagamento atrasado entrar, lance como entrada na mesma categoria (no dia em que receber): o "a receber" baixa sozinho, começando pelo mês mais antigo.</small></div>').join('');
+    }).catch(() => {});
     document.querySelectorAll('.contaES').forEach(b => b.onclick = () => { S.contaES = b.dataset.c; telaSaldos(); });
     if (conta) api('getEntradaSaida', conta, S.token).then(x => {
       if (!$('es')) return;
