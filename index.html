@@ -101,6 +101,23 @@
   .estrelas { display:flex; gap:4px; } .estrelas button { flex:1; border:1px solid #e5e7eb; background:#fff; border-radius:10px; padding:8px 0; font-size:15px; font-weight:700; color:#6b7280; }
   .estrelas button.on { background:#f59e0b; border-color:#f59e0b; color:#fff; }
   .selo { display:inline-block; font-size:12px; font-weight:700; border-radius:99px; padding:2px 8px; background:#dcfce7; color:#15803d; margin:2px 4px 0 0; }
+  .planilha { max-height:75vh; }
+  .planilha table { font-size:12px; width:auto; }
+  .planilha th, .planilha td { padding:5px 7px; white-space:nowrap; }
+  .planilha .fixa { position:sticky; left:0; background:#fff; z-index:1; text-align:left; max-width:170px; overflow:hidden; text-overflow:ellipsis; border-right:1px solid #e5e7eb; }
+  .planilha th.fixa { background:#f9fafb; }
+  .planilha thead th { position:sticky; top:0; z-index:2; } .planilha thead th.fixa { z-index:3; }
+  .planilha thead tr:nth-child(2) th { top:26px; }
+  .planilha th.mes { text-align:left; background:#e6f4ea; color:#15803d; text-transform:capitalize; border-left:2px solid #c7e6d0; }
+  .planilha td.ini, .planilha th.ini { border-left:2px solid #e5e7eb; }
+  .planilha tr.secao td { background:#1d2330; color:#fff; font-weight:700; text-align:left; }
+  .planilha tr.secao td.fixa { background:#1d2330; }
+  .planilha tr.tot td { background:#f3f4f7; } .planilha tr.tot td.fixa { background:#f3f4f7; }
+  .planilha td.clica { cursor:pointer; text-decoration:underline dotted #9ca3af; }
+  table.gd td, table.gd th { white-space:nowrap; } table.gd td.txt { white-space:normal; min-width:160px; max-width:230px; text-align:left; font-size:11px; line-height:1.3; }
+  .ck { width:30px; height:30px; border-radius:8px; border:2px solid #d1d5db; background:#fff; font-weight:700; color:#fff; padding:0; }
+  .ck.on { background:#15803d; border-color:#15803d; }
+  tr.conferido td { background:#f0fdf4; }
   .explica { font-size:14px; color:#4b5563; background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:10px 12px; margin-bottom:8px; }
 </style>
 </head>
@@ -129,8 +146,8 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Ano'], ['precos', '🛒 Preços'], ['teste', '🧪 Teste de marca'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
-const S = { aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Receita x Despesa'], ['precos', '🛒 Preços'], ['teste', '🧪 Teste de marca'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
+const S = { extratoModo: lerLS('extratoModo'), aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -199,11 +216,11 @@ function cabecalho() {
   $('cab').hidden = false;
   const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos', 'teste'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
-  $('titulo').textContent = S.aba === 'ano' ? 'Ano de ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
+  $('titulo').textContent = S.aba === 'ano' ? 'Receita x Despesa ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
   $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas',
-    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', teste: 'Qual marca é melhor e vale mais a pena', ano: 'Visão do ano e perspectiva' }[S.aba];
+    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', teste: 'Qual marca é melhor e vale mais a pena', ano: 'Mês a mês, como na planilha' }[S.aba];
 }
-function anoAtual() { return S.ano || String(Number(S.ini.hoje.slice(0, 4)) + 1); }
+function anoAtual() { return S.ano || S.ini.hoje.slice(0, 4); }
 $('ant').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) - 1); else S.mes = addMes(S.mes, -1); mostrar(); };
 $('prox').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) + 1); else S.mes = addMes(S.mes, 1); mostrar(); };
 
@@ -306,16 +323,44 @@ function desenharExtrato() {
     '<div class="kpi"><span>Diferença</span><b class="' + (ent - sai >= 0 ? 'ent' : 'sai') + '">' + brl(ent - sai) + '</b></div></div>';
   if (contas.length > 1) html += '<div class="chips"><button class="chip' + (filtro ? '' : ' on') + '" data-c="">Todas</button>' +
     contas.map(c => '<button class="chip' + (c === filtro ? ' on' : '') + '" data-c="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>';
-  let dia = '';
-  lista.forEach(l => {
-    if (l.data !== dia) { dia = l.data; html += '<div class="dia">' + br(dia) + ' · ' + diaSemana(dia) + '</div>'; }
-    html += itemHtml(l);
-  });
+  const conf = lista.filter(l => l.conferido).length;
+  const modoLista = S.extratoModo === 'lista';
+  html += '<div class="chips"><button class="chip modoExt' + (modoLista ? '' : ' on') + '" data-v="">📑 Tabela (Gastos Diários)</button><button class="chip modoExt' + (modoLista ? ' on' : '') + '" data-v="lista">📋 Lista</button>' +
+    '<button class="chip" id="soFalta">' + (S.soFalta ? '✔ Mostrando só os não conferidos' : 'Só os não conferidos') + '</button></div>';
+  const vis = S.soFalta ? lista.filter(l => !l.conferido) : lista;
+  if (lista.length) html += '<p style="font-size:13px;color:#6b7280;margin:6px 2px">Conferidos com o extrato do banco: <b>' + conf + ' de ' + lista.length + '</b>. Toque no quadradinho ✔ para marcar; toque na linha para editar.</p>';
+  if (modoLista) {
+    let dia = '';
+    vis.forEach(l => {
+      if (l.data !== dia) { dia = l.data; html += '<div class="dia">' + br(dia) + ' · ' + diaSemana(dia) + '</div>'; }
+      html += itemHtml(l);
+    });
+  } else if (vis.length) {
+    const v = n => n ? brl(n).replace('R$', '').trim() : '';
+    const ordem = vis.slice().sort((a, b) => a.data.localeCompare(b.data));
+    html += '<div class="tab planilha"><table class="gd"><thead><tr><th>✔</th><th class="tl">Dia</th><th class="tl">Conta</th><th class="tl">Extrato</th><th>Entrada</th><th>Saída</th><th>Investimento</th>' +
+      '<th class="tl">Resp</th><th class="tl">Classificação</th><th class="tl">Descrição</th><th class="tl">Obs</th></tr></thead><tbody>' +
+      ordem.map(l => '<tr class="linhaLanc' + (l.conferido ? ' conferido' : '') + '" data-id="' + esc(l.id) + '"><td><button class="ck' + (l.conferido ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-label="Conferido">' + (l.conferido ? '✓' : '') + '</button></td>' +
+        '<td class="tl">' + br(l.data) + '</td><td class="tl">' + esc(l.conta) + '</td><td class="txt">' + esc(l.extrato) + '</td>' +
+        '<td class="ent">' + v(l.entrada) + '</td><td class="sai">' + v(l.saida) + '</td><td class="inv">' + v(l.invest) + '</td>' +
+        '<td class="tl">' + esc(l.resp) + '</td><td class="tl">' + esc(l.categoria) + '</td><td class="txt">' + esc(l.descricao) + '</td><td class="txt">' + esc(l.obs) + '</td></tr>').join('') +
+      '<tr class="tot"><td></td><td class="tl" colspan="3">Total</td><td class="ent">' + v(vis.reduce((a, l) => a + l.entrada, 0)) + '</td><td class="sai">' + v(vis.reduce((a, l) => a + l.saida, 0)) + '</td>' +
+      '<td class="inv">' + v(vis.reduce((a, l) => a + l.invest, 0)) + '</td><td colspan="4"></td></tr></tbody></table></div>';
+  }
   if (!lista.length) html += '<div class="vazio">Nenhum lançamento em ' + nomeMes(S.mes) + '.' + mesesComDados() + '</div>';
+  else if (!vis.length) html += '<div class="vazio">✅ Tudo conferido neste mês.</div>';
   $('conteudo').innerHTML = html;
   ligarMeses();
-  $('conteudo').querySelectorAll('.chip').forEach(b => b.onclick = () => { S.filtroConta = b.dataset.c; desenharExtrato(); });
-  $('conteudo').querySelectorAll('.item[data-id]').forEach(el => el.onclick = () => editar(el.dataset.id));
+  $('conteudo').querySelectorAll('.chip[data-c]').forEach(b => b.onclick = () => { S.filtroConta = b.dataset.c; desenharExtrato(); });
+  $('conteudo').querySelectorAll('.modoExt').forEach(b => b.onclick = () => { S.extratoModo = b.dataset.v; gravarLS('extratoModo', b.dataset.v); desenharExtrato(); });
+  $('soFalta').onclick = () => { S.soFalta = !S.soFalta; desenharExtrato(); };
+  $('conteudo').querySelectorAll('.item[data-id], .linhaLanc').forEach(el => el.onclick = () => editar(el.dataset.id));
+  $('conteudo').querySelectorAll('.ck').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const l = S.lista.find(x => x.id === b.dataset.id), novo = !l.conferido;
+    l.conferido = novo; desenharExtrato();
+    api('marcarLancConferido', l.id, novo, S.token).catch(() => { l.conferido = !novo; desenharExtrato(); });
+  });
 }
 /** Atalhos para os meses que têm lançamentos (aparecem quando o mês aberto está vazio). */
 function mesesComDados() {
@@ -332,12 +377,12 @@ function editar(id) {
   $('btSalvarEd').onclick = () => {
     const o = lerForm(id);
     if (!o.saida && !o.entrada && !o.invest) { toast('Digite o valor.'); return; }
-    api('salvarLancamento', o, S.token).then(() => { fechar(); toast('✅ Salvo'); telaExtrato(); }).catch(() => {});
+    api('salvarLancamento', o, S.token).then(() => { fechar(); toast('✅ Salvo'); mostrar(); }).catch(() => {});
   };
   $('btExcluir').onclick = () => {
     const b = $('btExcluir');
     if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Toque de novo para apagar'; return; }
-    api('excluirLancamento', id, S.token).then(() => { fechar(); toast('🗑️ Apagado'); telaExtrato(); }).catch(() => {});
+    api('excluirLancamento', id, S.token).then(() => { fechar(); toast('🗑️ Apagado'); mostrar(); }).catch(() => {});
   };
 }
 
@@ -700,7 +745,83 @@ function formTeste(x) {
 function telaAno() {
   $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
   const ano = anoAtual();
-  api('getAno', ano, S.token).then(r => { if (ano === anoAtual() && S.aba === 'ano') desenharAno(r); }).catch(() => {});
+  if (S.anoVista === 'resumo') api('getAno', ano, S.token).then(r => { if (ano === anoAtual() && S.aba === 'ano') desenharAno(r); }).catch(() => {});
+  else api('getReceitaDespesa', ano, S.token).then(r => { if (ano === anoAtual() && S.aba === 'ano') desenharRxD(r); }).catch(() => {});
+}
+function chipsAno() {
+  return '<div class="chips" style="margin-bottom:8px"><button class="chip vistaAno' + (S.anoVista !== 'resumo' ? ' on' : '') + '" data-v="">📑 Tabela da planilha</button>' +
+    '<button class="chip vistaAno' + (S.anoVista === 'resumo' ? ' on' : '') + '" data-v="resumo">📈 Resumo e perspectiva</button></div>';
+}
+function ligarChipsAno() { document.querySelectorAll('.vistaAno').forEach(b => b.onclick = () => { S.anoVista = b.dataset.v; telaAno(); }); }
+const MCOL = [['p', 'Projetado'], ['r', 'Realizado'], ['pp', 'Poupança'], ['ret', 'Retido'], ['disp', 'Disponível'], ['dif', 'Diferença'], ['pct', '%']];
+function desenharRxD(r) {
+  S.rxd = r;
+  const pessoa = S.rxdPessoa || '', so = S.rxdMes || '', curto = !!S.rxdCurto;
+  const meses = so ? [so] : r.meses;
+  const cols = curto ? MCOL.filter(c => ['p', 'r', 'dif'].indexOf(c[0]) >= 0) : MCOL;
+  const v = n => n == null || n === 0 ? '' : brl(n).replace('R$', '').trim();
+  const calc = c => {
+    if (!c) return {};
+    const p = c.p || 0, x = Object.assign({}, c);
+    x.disp = c.p == null ? null : r2(p - c.r - c.pp - c.ret);
+    x.dif = c.p == null ? null : r2(p - c.r);
+    x.pct = c.p ? Math.round(c.r / c.p * 100) + '%' : '';
+    return x;
+  };
+  const celulas = (c, cat, m) => cols.map((k, i) => {
+    const val = c[k[0]];
+    const txt = k[0] === 'pct' ? (val || '') : v(val);
+    const cor = k[0] === 'disp' || k[0] === 'dif' ? (val < 0 ? ' sai' : val > 0 ? ' ent' : '') : '';
+    const clica = cat && k[0] === 'r' && c.r ? ' clica" data-cat="' + esc(cat) + '" data-m="' + m : '';
+    return '<td class="' + (i === 0 ? 'ini' : '') + cor + clica + '">' + txt + '</td>';
+  }).join('');
+  const linhas = (lista, titulo) => {
+    const ls = lista.filter(l => !pessoa || l.pessoa === pessoa);
+    if (!ls.length) return '';
+    const soma = {};
+    meses.forEach(m => { const t = soma[m] = { p: null, r: 0, pp: 0, ret: 0 }; ls.forEach(l => { const c = l.meses[m]; if (!c) return; if (c.p != null) t.p = (t.p || 0) + c.p; t.r += c.r; t.pp += c.pp; }); });
+    return '<tr class="secao"><td class="fixa">' + titulo + '</td><td colspan="' + meses.length * cols.length + '"></td></tr>' +
+      ls.map(l => '<tr><td class="fixa" title="' + esc(l.categoria) + '">' + esc(l.categoria) + '</td>' + meses.map(m => celulas(calc(l.meses[m]), l.categoria, m)).join('') + '</tr>').join('') +
+      '<tr class="tot"><td class="fixa">Total ' + titulo.toLowerCase() + '</td>' + meses.map(m => celulas(calc(soma[m]))).join('') + '</tr>';
+  };
+  let html = chipsAno() +
+    '<div class="chips"><button class="chip pes' + (pessoa ? '' : ' on') + '" data-p="">Todos</button>' + r.pessoas.map(x => '<button class="chip pes' + (x === pessoa ? ' on' : '') + '" data-p="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' +
+    '<div class="grade2" style="margin:8px 0"><select id="rxdMes"><option value="">Todos os meses</option>' + r.meses.map(m => '<option value="' + m + '"' + (m === so ? ' selected' : '') + '>' + nomeMes(m) + '</option>').join('') + '</select>' +
+    '<select id="rxdCols"><option value="">Todas as colunas</option><option value="1"' + (curto ? ' selected' : '') + '>Só Projetado, Realizado e Diferença</option></select></div>';
+  const cab = '<thead><tr><th class="fixa" rowspan="2">Categoria</th>' + meses.map(m => '<th class="mes" colspan="' + cols.length + '">' + nomeMes(m) + '</th>').join('') + '</tr>' +
+    '<tr>' + meses.map(() => cols.map((k, i) => '<th class="' + (i === 0 ? 'ini' : '') + '">' + k[1] + '</th>').join('')).join('') + '</tr></thead>';
+  let corpo = linhas(r.receitas, 'Receitas') + linhas(r.despesas, 'Despesas');
+  if (!pessoa) {
+    const t = {}; r.totais.forEach(x => { t[x.mes] = x; });
+    const lt = (nome, k) => '<tr class="tot"><td class="fixa">' + nome + '</td>' + meses.map(m => celulas(calc({ p: t[m][k].p, r: t[m][k].r, pp: t[m][k].pp || 0, ret: 0 }))).join('') + '</tr>';
+    corpo += '<tr class="secao"><td class="fixa">Totais</td><td colspan="' + meses.length * cols.length + '"></td></tr>' + lt('Total recebido', 'recebido') + lt('Total despesa', 'despesa') + lt('Total efetivo', 'efetivo');
+  }
+  corpo += linhas(r.poupanca, 'Poupança') + linhas(r.transferencias, 'Transferências');
+  html += '<div class="tab planilha"><table>' + cab + '<tbody>' + corpo + '</tbody></table></div>' +
+    '<p style="color:#6b7280;font-size:12px;margin:6px 2px">Arraste a tabela para o lado para ver os outros meses. Toque num valor de <b>Realizado</b> para ver os lançamentos. ' +
+    'Poupança = valor na coluna Investimento. Disponível = Projetado − Realizado − Poupança − Retido. Diferença = Projetado − Realizado. Transferências e poupança ficam fora dos totais.</p>';
+  $('conteudo').innerHTML = html;
+  ligarChipsAno();
+  document.querySelectorAll('.pes').forEach(b => b.onclick = () => { S.rxdPessoa = b.dataset.p; desenharRxD(S.rxd); });
+  $('rxdMes').onchange = e => { S.rxdMes = e.target.value; desenharRxD(S.rxd); };
+  $('rxdCols').onchange = e => { S.rxdCurto = !!e.target.value; desenharRxD(S.rxd); };
+  document.querySelectorAll('.planilha td.clica').forEach(td => td.onclick = () => verLancCat(td.dataset.cat, td.dataset.m));
+  // abre a tabela no mês atual (ou no último mês com lançamentos), como quem rola a planilha até lá
+  if (!so) {
+    const comDados = r.meses.filter(m => r.receitas.concat(r.despesas).some(l => l.meses[m] && l.meses[m].r));
+    const alvo = r.meses.indexOf(S.ini.hoje.slice(0, 7)) >= 0 && comDados.indexOf(S.ini.hoje.slice(0, 7)) >= 0 ? S.ini.hoje.slice(0, 7) : comDados[comDados.length - 1];
+    const th = alvo && document.querySelectorAll('.planilha th.mes')[r.meses.indexOf(alvo)];
+    if (th) document.querySelector('.planilha').scrollLeft = th.offsetLeft - document.querySelector('.planilha th.fixa').offsetWidth - 6;
+  }
+}
+function r2(n) { return Math.round(n * 100) / 100; }
+function verLancCat(cat, mes) {
+  api('listar', mes, S.token).then(lista => {
+    const ls = lista.filter(l => (l.categoria || '(sem categoria)') === cat);
+    S.lista = lista;
+    abrir('<h2>' + esc(cat) + '</h2><p style="margin:0 0 8px;color:#6b7280;font-size:14px">' + nomeMes(mes) + ' · ' + ls.length + ' lançamentos</p>' + ls.map(itemHtml).join(''));
+    document.querySelectorAll('#mc .item[data-id]').forEach(el => el.onclick = () => editar(el.dataset.id));
+  }).catch(() => {});
 }
 function desenharAno(r) {
   const t = r.tot;
@@ -719,7 +840,8 @@ function desenharAno(r) {
   if (r.categorias.some(c => c.categoria === '(sem categoria)')) html += '<div class="aviso">"(sem categoria)" são lançamentos ainda sem categoria (a maioria do extrato do Itaú). Classificar esses lançamentos deixa a perspectiva mais certa.</div>';
   if (futuro) html += '<button class="btn sec" id="btPlanAno">📝 Usar a média como planejado de ' + r.ano + '</button>' +
     '<p style="color:#6b7280;font-size:13px;margin:6px 2px">Preenche o planejado dos meses que ainda não chegaram, só nas categorias que ainda não têm valor. Depois você ajusta mês a mês em 📊 Mês.</p>';
-  $('conteudo').innerHTML = html;
+  $('conteudo').innerHTML = chipsAno() + html;
+  ligarChipsAno();
   if (futuro) $('btPlanAno').onclick = () => {
     const b = $('btPlanAno');
     if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Toque de novo para confirmar'; return; }
@@ -732,14 +854,25 @@ function telaSaldos() {
   $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
   api('getSaldos', S.token).then(r => {
     if (S.aba !== 'saldos') return;
-    let html = '<h3>Contas</h3>' + r.contas.map(c => '<div class="card"><div class="linha"><b>' + esc(c.conta) + '</b><b class="valor ' + (c.saldo >= 0 ? 'ent' : 'sai') + '">' + brl(c.saldo) + '</b></div>' +
-      '<div style="font-size:13px;color:#6b7280">' + (c.inicial || c.desde ? 'Saldo inicial ' + brl(c.inicial) + (c.desde ? ' em ' + br(c.desde) + '/' + c.desde.slice(0, 4) : '') + ' · ' : '') +
-      'entradas ' + brl(c.entrada) + ' · saídas ' + brl(c.saida) + (c.invest ? ' · investido ' + brl(c.invest) : '') + (c.ultimo ? ' · último lançamento ' + br(c.ultimo) : '') + '</div></div>').join('');
-    html += '<div class="aviso">O saldo da conta só bate com o banco depois que você preencher o <b>Saldo inicial</b> e a <b>Data do saldo inicial</b> na aba Contas da planilha.</div>';
+    const v = n => n ? brl(n).replace('R$', '').trim() : '';
+    const data = d => d ? br(d) + '/' + d.slice(2, 4) : '';
+    let html = '<h3>Saldo Contas</h3><div class="tab planilha"><table><thead><tr><th class="fixa">Conta</th><th class="tl">Resp</th><th class="tl">Início</th><th class="tl">Fim</th><th>Saldo inicial</th><th>Entrada</th><th>Saída</th><th>TOTAL</th></tr></thead><tbody>' +
+      r.contas.map(c => '<tr><td class="fixa">' + esc(c.conta) + '</td><td class="tl">' + esc(c.resp) + '</td><td class="tl">' + data(c.inicio) + '</td><td class="tl">' + data(c.ultimo) + '</td>' +
+        '<td>' + v(c.inicial) + '</td><td class="ent">' + v(c.entrada) + '</td><td class="sai">' + v(c.saida) + '</td><td class="' + (c.saldo >= 0 ? 'ent' : 'sai') + '"><b>' + brl(c.saldo) + '</b></td></tr>').join('') +
+      '</tbody></table></div><p style="color:#6b7280;font-size:12px;margin:6px 2px">TOTAL = saldo inicial + entradas − saídas desde a data de início. O saldo inicial e a data ficam em ⚙️ Cadastros.</p>';
     html += '<h3>Por responsável</h3><div class="tab"><table><tr><th class="tl">Responsável</th><th>Entradas</th><th>Saídas</th><th>Diferença</th></tr>' +
-      r.resp.map(x => '<tr><td class="tl">' + esc(x.resp) + '</td><td>' + brl(x.entrada) + '</td><td>' + brl(x.saida) + '</td><td class="' + (x.saldo >= 0 ? 'ent' : 'sai') + '">' + brl(x.saldo) + '</td></tr>').join('') +
-      '</table></div>';
+      r.resp.map(x => '<tr><td class="tl">' + esc(x.resp) + '</td><td>' + brl(x.entrada) + '</td><td>' + brl(x.saida) + '</td><td class="' + (x.saldo >= 0 ? 'ent' : 'sai') + '">' + brl(x.saldo) + '</td></tr>').join('') + '</table></div>';
+    const conta = S.contaES || (r.contas[0] || {}).conta || '';
+    html += '<h3>Entrada x Saída</h3><div class="chips">' + r.contas.map(c => '<button class="chip contaES' + (c.conta === conta ? ' on' : '') + '" data-c="' + esc(c.conta) + '">' + esc(c.conta) + '</button>').join('') + '</div><div id="es" style="margin-top:8px"><div class="vazio">Carregando…</div></div>';
     $('conteudo').innerHTML = html;
+    document.querySelectorAll('.contaES').forEach(b => b.onclick = () => { S.contaES = b.dataset.c; telaSaldos(); });
+    if (conta) api('getEntradaSaida', conta, S.token).then(x => {
+      if (!$('es')) return;
+      $('es').innerHTML = '<div class="tab planilha"><table class="gd"><thead><tr><th class="tl">Data</th><th class="tl">Descrição</th><th>Entrada</th><th>Saída</th></tr></thead><tbody>' +
+        x.lancamentos.map(l => '<tr class="linhaES" data-id="' + esc(l.id) + '" data-m="' + l.data.slice(0, 7) + '"><td class="tl">' + data(l.data) + '</td><td class="txt">' + esc(l.descricao || l.categoria) + '</td><td class="ent">' + v(l.entrada) + '</td><td class="sai">' + v(l.saida) + '</td></tr>').join('') +
+        '<tr class="tot"><td class="tl" colspan="2">TOTAL' + (x.desde ? ' desde ' + data(x.desde) : '') + '</td><td class="ent">' + v(x.entrada) + '</td><td class="sai">' + v(x.saida) + '</td></tr></tbody></table></div>' +
+        (x.lancamentos.length ? '' : '<div class="vazio">Nenhum lançamento nesta conta.</div>');
+    }).catch(() => {});
   }).catch(() => {});
 }
 
@@ -772,11 +905,11 @@ function telaConf() {
 function desenharConf(lista) {
   if (S.aba !== 'conf') return;
   const okSim = v => /^ok$/i.test(String(v).trim());
-  $('conteudo').innerHTML = '<p style="color:#6b7280;font-size:14px;margin:6px 2px">Toque para marcar o mês como conferido.</p><div class="card">' +
-    '<div class="linha" style="font-size:12px;color:#6b7280;font-weight:600"><span style="flex:1">Mês</span><span style="width:70px;text-align:center">Extrato</span><span style="width:70px;text-align:center">Notas</span></div>' +
-    lista.map(x => '<div class="linha"><span style="flex:1">' + nomeMes(x.mes) + '<br><small style="color:#6b7280">' + x.n + ' lançamentos</small></span>' +
-      '<span style="width:70px;text-align:center"><button class="ok' + (okSim(x.extrato) ? ' sim' : '') + '" data-m="' + x.mes + '" data-c="extrato" data-v="' + (okSim(x.extrato) ? '' : 'ok') + '">' + (okSim(x.extrato) ? '✓ ok' : '—') + '</button></span>' +
-      '<span style="width:70px;text-align:center"><button class="ok' + (okSim(x.nfs) ? ' sim' : '') + '" data-m="' + x.mes + '" data-c="nfs" data-v="' + (okSim(x.nfs) ? '' : 'ok') + '">' + (okSim(x.nfs) ? '✓ ok' : '—') + '</button></span></div>').join('') + '</div>';
+  const bt = (x, c) => '<button class="ok' + (okSim(x[c]) ? ' sim' : '') + '" data-m="' + x.mes + '" data-c="' + c + '" data-v="' + (okSim(x[c]) ? '' : 'ok') + '">' + (okSim(x[c]) ? 'ok' : '—') + '</button>';
+  $('conteudo').innerHTML = '<h3>Meses conferidos</h3><div class="tab"><table><thead><tr><th class="tl">Ano</th><th class="tl">Mês</th><th>Extrato x Planilha</th><th>NFs x Planilha</th><th>Lanç.</th></tr></thead><tbody>' +
+    lista.map(x => '<tr><td class="tl">' + x.mes.slice(0, 4) + '</td><td class="tl" style="text-transform:capitalize">' + MESES[Number(x.mes.slice(5, 7)) - 1] + '</td>' +
+      '<td style="text-align:center">' + bt(x, 'extrato') + '</td><td style="text-align:center">' + bt(x, 'nfs') + '</td><td>' + x.n + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<p style="color:#6b7280;font-size:13px;margin:6px 2px">Toque para marcar "ok". Para conferir linha por linha, use o ✔ no 📋 Extrato.</p>';
   $('conteudo').querySelectorAll('button.ok').forEach(b => b.onclick = () =>
     api('marcarConferencia', b.dataset.m, b.dataset.c, b.dataset.v, S.token).then(desenharConf).catch(() => {}));
 }

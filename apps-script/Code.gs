@@ -407,7 +407,7 @@ function getSaldos(token) {
     const ls = lanc.filter(l => l.conta === c.conta && (!c.desde || l.data >= c.desde));
     const entrada = soma_(ls, 'entrada'), saida = soma_(ls, 'saida'), invest = soma_(ls, 'invest');
     return { conta: c.conta, resp: c.resp, inicial: c.inicial, desde: c.desde, entrada, saida, invest, saldo: r2_(c.inicial + entrada - saida),
-      ultimo: ls.reduce((m, l) => l.data > m ? l.data : m, '') };
+      ultimo: ls.reduce((m, l) => l.data > m ? l.data : m, ''), inicio: c.desde || ls.reduce((m, l) => !m || l.data < m ? l.data : m, '') };
   });
   const porResp = {};
   lanc.forEach(l => {
@@ -472,6 +472,102 @@ function marcarConferencia(mes, campo, valor, token) {
     sh.getRange(linha, col).setValue(String(valor || ''));
   } finally { lock.releaseLock(); }
   return getConferencia(token);
+}
+
+/* ============================== TELAS NO JEITO DA PLANILHA ==============================
+ * Receita x Despesa: uma linha por categoria completa ("Study - Work - Alana"; a última parte é a pessoa responsável),
+ * com Projetado, Realizado, Poupança, Retido, Disponível, Diferença e % em cada mês, como na planilha antiga.
+ * Poupança = valor lançado na coluna Investimento daquela categoria. Retido = 0 por enquanto.
+ * Disponível = Projetado − Realizado − Poupança − Retido. Diferença = Projetado − Realizado. % = Realizado ÷ Projetado.
+ */
+/** Pessoa responsável pela categoria: a parte do nome que é um responsável ("Beauty - Alana", "Samuel - Church"). */
+function pessoaDaCategoria_(cat, resps) {
+  const partes = String(cat).split(' - ').map(x => semAcento_(x.trim().toLowerCase()));
+  for (let i = partes.length - 1; i >= 0; i--) {
+    const r = resps.find(x => semAcento_(x.toLowerCase()) === partes[i]);
+    if (r) return r;
+  }
+  return '';
+}
+
+function getReceitaDespesa(ano, token) {
+  exigirLogin_(token);
+  ano = String(ano);
+  const cfg = lerConfig_();
+  const contem = (cat, palavras) => palavras.some(p => semAcento_(cat.toLowerCase()).indexOf(semAcento_(p.toLowerCase())) >= 0);
+  const ignorar = lista_(cfg['Ignorar nos totais']), poup = lista_(cfg['Palavras de poupança']);
+  const meses = []; for (let i = 1; i <= 12; i++) meses.push(ano + '-' + (i < 10 ? '0' : '') + i);
+  const cel = {}; // cat → mes → {e, s, i, p, tipo}
+  const pega = (cat, m) => ((cel[cat] = cel[cat] || {})[m] = cel[cat][m] || { e: 0, s: 0, i: 0, p: null, tipo: '' });
+  lerLancamentos_().forEach(l => {
+    if (l.data.slice(0, 4) !== ano) return;
+    const x = pega(l.categoria || '(sem categoria)', l.data.slice(0, 7));
+    x.e += l.entrada; x.s += l.saida; x.i += l.invest;
+  });
+  lerOrcamento_().forEach(o => {
+    if (o.mes.slice(0, 4) !== ano) return;
+    const x = pega(o.categoria, o.mes);
+    x.p = (x.p || 0) + o.projetado; x.tipo = o.tipo;
+  });
+  const ordem = lerCategorias_();
+  const resps = lerResponsaveis_();
+  const cats = Object.keys(cel).sort((a, b) => {
+    const ia = ordem.indexOf(a), ib = ordem.indexOf(b);
+    return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib) || a.localeCompare(b);
+  });
+  const vazio = () => ({ p: 0, r: 0, pp: 0, ret: 0 });
+  const tot = { Receita: {}, Despesa: {} };
+  meses.forEach(m => { tot.Receita[m] = vazio(); tot.Despesa[m] = vazio(); });
+  const secoes = { Receita: [], Despesa: [], Poupança: [], Transferências: [] };
+  cats.forEach(cat => {
+    const ms = cel[cat];
+    let tipo = Object.keys(ms).map(m => ms[m].tipo).filter(Boolean)[0];
+    if (!tipo) { let e = 0, s = 0; Object.keys(ms).forEach(m => { e += ms[m].e; s += ms[m].s; }); tipo = e > s ? 'Receita' : 'Despesa'; }
+    const secao = contem(cat, ignorar) ? 'Transferências' : contem(cat, poup) ? 'Poupança' : tipo;
+    const linha = { categoria: cat, pessoa: pessoaDaCategoria_(cat, resps), tipo, meses: {} };
+    meses.forEach(m => {
+      const x = ms[m]; if (!x) return;
+      const r = r2_(tipo === 'Receita' ? x.e - x.s : x.s - x.e);
+      const c = { p: x.p, r, pp: r2_(x.i), ret: 0, e: r2_(x.e), s: r2_(x.s) };
+      linha.meses[m] = c;
+      if (tot[secao]) { const t = tot[secao][m]; t.p += x.p || 0; t.r += r; t.pp += c.pp; }
+    });
+    secoes[secao].push(linha);
+  });
+  const totais = meses.map(m => {
+    const rec = tot.Receita[m], desp = tot.Despesa[m];
+    return { mes: m, recebido: { p: r2_(rec.p), r: r2_(rec.r) }, despesa: { p: r2_(desp.p), r: r2_(desp.r), pp: r2_(desp.pp) },
+      efetivo: { p: r2_(rec.p - desp.p), r: r2_(rec.r - desp.r) } };
+  });
+  const pessoas = cats.map(c => pessoaDaCategoria_(c, resps)).filter((v, i, a) => v && a.indexOf(v) === i).sort();
+  return { ano, meses, receitas: secoes.Receita, despesas: secoes.Despesa, poupanca: secoes['Poupança'], transferencias: secoes['Transferências'], totais, pessoas };
+}
+
+/** Marca (ou desmarca) um lançamento como conferido com o extrato do banco. Cria a coluna "Conferido" se faltar. */
+function marcarLancConferido(id, valor, token) {
+  exigirLogin_(token);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.LANC);
+    const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    let col = cab.indexOf('Conferido') + 1;
+    if (!col) { col = sh.getLastColumn() + 1; sh.getRange(1, col).setValue('Conferido').setFontWeight('bold').setBackground('#e6f4ea'); }
+    const linha = linhaDoId_(sh, id);
+    if (!linha) throw new Error('Lançamento não encontrado.');
+    sh.getRange(linha, col).setValue(valor ? 'ok' : '');
+  } finally { lock.releaseLock(); }
+  return !!valor;
+}
+
+/** Entrada x Saída de uma conta (como a aba "Entrada x Saida" / "Saldo Contas"): lançamentos desde o saldo inicial. */
+function getEntradaSaida(conta, token) {
+  exigirLogin_(token);
+  const c = lerContas_().find(x => x.conta === conta) || { conta, inicial: 0, desde: '' };
+  const ls = lerLancamentos_().filter(l => l.conta === conta && (!c.desde || l.data >= c.desde) && (l.entrada || l.saida))
+    .sort((a, b) => b.data.localeCompare(a.data) || b.carimbo - a.carimbo);
+  return { conta, inicial: c.inicial, desde: c.desde, entrada: soma_(ls, 'entrada'), saida: soma_(ls, 'saida'),
+    lancamentos: ls.map(l => ({ id: l.id, data: l.data, entrada: l.entrada, saida: l.saida, descricao: l.descricao || l.extrato, categoria: l.categoria })) };
 }
 
 /* ============================== CRÉDITOS POR CATEGORIA (envelopes) ==============================
@@ -967,6 +1063,7 @@ const API_SITE = {
   getSaldos, getDoces, getConferencia, marcarConferencia,
   getCadastros, adicionarCategoria, renomearCategoria, removerCategoria, salvarResponsaveis, salvarContas,
   getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
+  getReceitaDespesa, marcarLancConferido, getEntradaSaida,
   getPrecos, salvarPreco, excluirPreco, salvarPromocoes, getTestes, salvarTeste, excluirTeste,
 };
 
@@ -1013,6 +1110,7 @@ function lerLancamentos_() {
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const cab = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
   const idx = CAMPOS.map(c => cab.indexOf(c[1]));
+  const iConf = cab.indexOf('Conferido');
   return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().map(r => {
     const l = {};
     CAMPOS.forEach((c, i) => { l[c[0]] = idx[i] >= 0 ? r[idx[i]] : ''; });
@@ -1021,13 +1119,14 @@ function lerLancamentos_() {
     l.data = l.data instanceof Date ? Utilities.formatDate(l.data, tz, 'yyyy-MM-dd') : dataTexto_(l.data);
     l.entrada = num_(l.entrada); l.saida = num_(l.saida); l.invest = num_(l.invest);
     ['conta', 'extrato', 'resp', 'categoria', 'descricao', 'obs', 'origem'].forEach(k => { l[k] = String(l[k] || '').trim(); });
+    l.conferido = iConf >= 0 && /^(ok|sim|x|✔|true)$/i.test(String(r[iConf]).trim());
     return l;
   }).filter(l => l.id && l.data);
 }
 
 function publico_(l) {
   return { id: l.id, data: l.data, conta: l.conta, extrato: l.extrato, entrada: l.entrada, saida: l.saida, invest: l.invest,
-    resp: l.resp, categoria: l.categoria, descricao: l.descricao, obs: l.obs };
+    resp: l.resp, categoria: l.categoria, descricao: l.descricao, obs: l.obs, conferido: !!l.conferido };
 }
 
 function lerCategorias_() {

@@ -11,13 +11,13 @@ Site de contabilidade pessoal que lê e grava numa **Planilha Google**, no mesmo
 | Tela | O que faz |
 |---|---|
 | ➕ Lançar | Saída, entrada ou investimento: valor, data, conta, categoria, descrição, responsável, texto do extrato e observação. |
-| 📋 Extrato | Lançamentos do mês, por dia, com filtro por conta. Toque num lançamento para editar ou apagar. |
+| 📋 Extrato | Lançamentos do mês numa tabela igual à aba Gastos Diários (Dia, Conta, Extrato, Entrada, Saída, Investimento, Resp, Classificação, Descrição, Obs), com filtro por conta e um ✔ por linha para marcar o que já foi conferido com o extrato do banco (coluna "Conferido" na aba Lançamentos). Também tem a vista em lista. Toque numa linha para editar. |
 | 📊 Mês | Receitas e despesas do mês, gráfico de pizza das despesas, Projetado x Realizado por categoria, poupança e transferências. Botão para editar o projetado ou copiar de outro mês. |
 | 💰 Créditos | Crédito (direito de uso) de cada categoria com planejado: o que sobra fica guardado para ela nos meses seguintes; gastar a mais diminui. Dá para passar crédito de uma categoria para outra (fica registrado na aba Créditos). |
-| 📅 Ano | Gastos de cada mês do ano (gráfico), média por categoria e perspectiva de gastos do ano. Botão para usar a média como planejado dos meses futuros. |
+| 📅 Receita x Despesa | Tabela igual à aba Receita x Despesa: uma linha por categoria, e para cada mês Projetado, Realizado, Poupança, Retido, Disponível, Diferença e %, com Total recebido, Total despesa e Total efetivo. Filtro por pessoa responsável e por mês. Toque num Realizado para ver os lançamentos. Na outra aba, o resumo do ano e a perspectiva. |
 | 🛒 Preços | Comparativo de preços: anote item, marca, loja, quantidade e unidade (g, kg, ml, L, un, maço, pacote, dúzia), preço e se estava em promoção. Mostra o preço por kg/litro/unidade, média cheia e em promoção, loja e dia da semana mais baratos, dias de promoção de cada loja e quanto tempo o item dura em casa (pelo campo "Dura (dias)" ou pelo intervalo entre compras), com custo por dia e por mês. |
 | 🧪 Teste de marca | Teste de marcas do mesmo item: data, marca, quem testou, notas de 1 a 5 (rendimento, sabor, textura) e observações. Mostra a marca vencedora e a de melhor custo-benefício (nota ÷ preço por unidade da aba Preços). |
-| 🏦 Saldos | Saldo de cada conta (saldo inicial + entradas − saídas) e totais por responsável. |
+| 🏦 Saldos | Saldo Contas (Conta, Início, Fim, Saldo inicial, Entrada, Saída, TOTAL), totais por responsável e Entrada x Saída de cada conta. |
 | 🍫 Doces | Custos e vendas da conta Doces por classificação e mês a mês. |
 | ✅ Conferência | Marca os meses conferidos (extrato x planilha e notas x planilha). |
 | ⚙️ Cadastros | Acrescenta, renomeia e tira categorias; acrescenta e tira responsáveis; cria, renomeia e apaga contas e define o saldo inicial. |
