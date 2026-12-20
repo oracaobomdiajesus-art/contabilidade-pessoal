@@ -985,7 +985,8 @@ function getDividas(token) {
   semearDividas_();
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const hoje = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
-  const ordem = d => SITUACOES_DIVIDA.indexOf(d.situacao) === 3 ? 1 : 0;
+  // negativadas (sujam o nome) primeiro; quitadas por último
+  const ordem = d => SITUACOES_DIVIDA.indexOf(d.situacao) === 3 ? 2 : d.negativada ? 0 : 1;
   // Dívida com mais de 5 anos (contando do vencimento) não pode negativar o nome e pode estar prescrita (Código Civil art. 206 §5º I; CDC art. 43 §1º).
   const limite = (Number(hoje.slice(0, 4)) - 5) + hoje.slice(4);
   const dividas = lerDividas_().map(d => Object.assign(d, { maisDe5Anos: !!d.inicio && d.inicio <= limite, anos: d.inicio ? Math.floor((Number(hoje.slice(0, 4)) * 12 + Number(hoje.slice(5, 7)) - Number(d.inicio.slice(0, 4)) * 12 - Number(d.inicio.slice(5, 7)) - (hoje.slice(8) < d.inicio.slice(8) ? 1 : 0)) / 12) : null })).sort((a, b) => ordem(a) - ordem(b) || (a.prazo || '9999').localeCompare(b.prazo || '9999') || b.original - a.original);
@@ -994,7 +995,7 @@ function getDividas(token) {
     dividas, hoje, situacoes: SITUACOES_DIVIDA,
     total: { original: soma_(abertas, 'original'), oferta: r2_(abertas.reduce((s, d) => s + (d.oferta || d.original), 0)),
       falta: soma_(abertas, 'falta'), abertas: abertas.length, quitadas: dividas.length - abertas.length,
-      negativadas: abertas.filter(d => d.negativada).length, prescritas: abertas.filter(d => d.maisDe5Anos).length,
+      negativadas: abertas.filter(d => d.negativada).length, valorNegativado: soma_(abertas.filter(d => d.negativada), 'falta'), prescritas: abertas.filter(d => d.maisDe5Anos).length,
       semData: abertas.filter(d => !d.inicio && !d.negativada).length },
     pessoas: lerResponsaveis_(),
   };

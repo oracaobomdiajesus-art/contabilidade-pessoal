@@ -776,9 +776,10 @@ function desenharDividas(r) {
   S.dividas = r;
   const t = r.total;
   let html = '<div class="card"><div class="grade2">' +
-    '<div><small style="color:#6b7280">Dívidas em aberto</small><div style="font-size:20px;font-weight:700;color:#b91c1c">' + brl(t.original) + '</div><small style="color:#6b7280">' + t.abertas + (t.abertas === 1 ? ' dívida' : ' dívidas') + (t.quitadas ? ' · ' + t.quitadas + ' quitada' + (t.quitadas > 1 ? 's' : '') : '') + '</small></div>' +
-    '<div><small style="color:#6b7280">Pagando as ofertas</small><div style="font-size:20px;font-weight:700;color:#15803d">' + brl(t.oferta) + '</div><small style="color:#6b7280">economia de ' + brl(t.original - t.oferta) + '</small></div></div>' +
-    (t.falta !== t.oferta ? '<div style="margin-top:8px;font-size:14px">Ainda falta pagar: <b>' + brl(t.falta) + '</b></div>' : '') + '</div>';
+    '<div><small style="color:#6b7280">Para quitar tudo (com as ofertas)</small><div style="font-size:22px;font-weight:700;color:#15803d">' + brl(t.oferta) + '</div><small style="color:#6b7280">' + t.abertas + (t.abertas === 1 ? ' dívida' : ' dívidas') + (t.quitadas ? ' · ' + t.quitadas + ' quitada' + (t.quitadas > 1 ? 's' : '') : '') + '</small></div>' +
+    '<div><small style="color:#6b7280">🚫 Negativada (suja o nome)</small><div style="font-size:22px;font-weight:700;color:#b91c1c">' + brl(t.valorNegativado) + '</div><small style="color:#6b7280">' + (t.negativadas ? t.negativadas + (t.negativadas === 1 ? ' dívida: pagar primeiro' : ' dívidas: pagar primeiro') : 'nenhuma 🎉') + '</small></div></div>' +
+    (t.falta !== t.oferta ? '<div style="margin-top:8px;font-size:14px">Ainda falta pagar: <b>' + brl(t.falta) + '</b></div>' : '') +
+    '<div style="margin-top:8px;font-size:12px;color:#9ca3af">Sem os descontos, o valor cheio seria ' + brl(t.original) + '.</div></div>';
   const urgentes = r.dividas.filter(d => d.prazo && d.situacao !== 'Quitada' && d.situacao !== 'Acordo fechado' && diasAte(r.hoje, d.prazo) >= 0 && diasAte(r.hoje, d.prazo) <= 7);
   if (urgentes.length) html += '<div class="explica" style="border-color:#f59e0b;background:#fffbeb">⏰ <b>' + urgentes.length + (urgentes.length === 1 ? ' oferta acaba' : ' ofertas acabam') + ' em breve</b> (até ' + br(urgentes[0].prazo) + '). ' +
     '<a href="https://www.serasa.com.br/area-cliente/limpa-nome/acordos" target="_blank" rel="noopener">Abrir o Serasa Limpa Nome</a></div>';
