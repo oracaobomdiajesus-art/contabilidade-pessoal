@@ -149,7 +149,7 @@ function gravarLS(k, v) { MEM[k] = v; try { v ? localStorage.setItem(k, v) : loc
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Receita x Despesa'], ['precos', '🛒 Preços'], ['teste', '🧪 Teste de marca'], ['saldos', '🏦 Saldos'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
+const ABAS = [['lancar', '➕ Lançar'], ['extrato', '📋 Extrato'], ['mes', '📊 Mês'], ['cred', '💰 Créditos'], ['ano', '📅 Receita x Despesa'], ['precos', '🛒 Preços'], ['teste', '🧪 Teste de marca'], ['saldos', '🏦 Saldos'], ['div', '💳 Dívidas'], ['doces', '🍫 Doces'], ['conf', '✅ Conferência'], ['cad', '⚙️ Cadastros']];
 const S = { extratoModo: lerLS('extratoModo'), aba: 'lancar', mes: '', token: lerLS('token'), api: lerLS('api') || API_URL_PADRAO, ini: null, lista: [], form: null };
 
 /* ---------------- utilidades ---------------- */
@@ -225,11 +225,11 @@ function montarNav() {
 }
 function cabecalho() {
   $('cab').hidden = false;
-  const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos', 'teste'].indexOf(S.aba) >= 0;
+  const semMes = ['lancar', 'saldos', 'conf', 'cad', 'precos', 'teste', 'div'].indexOf(S.aba) >= 0;
   $('ant').style.visibility = $('prox').style.visibility = semMes ? 'hidden' : 'visible';
   $('titulo').textContent = S.aba === 'ano' ? 'Receita x Despesa ' + anoAtual() : semMes ? 'Contabilidade Pessoal' : nomeMes(S.mes);
   $('sub').textContent = { lancar: 'Novo lançamento', extrato: 'Lançamentos do mês', mes: 'Projetado x Realizado', saldos: 'Saldo das contas', doces: 'Doces do mês', conf: 'Meses conferidos', cad: 'Categorias, responsáveis e contas',
-    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', teste: 'Qual marca é melhor e vale mais a pena', ano: 'Mês a mês, como na planilha' }[S.aba];
+    cred: 'Crédito de cada categoria', precos: 'Comparar preços, lojas e quanto dura', teste: 'Qual marca é melhor e vale mais a pena', div: 'Dívidas e acordos (Serasa)', ano: 'Mês a mês, como na planilha' }[S.aba];
 }
 function anoAtual() { return S.ano || S.ini.hoje.slice(0, 4); }
 $('ant').onclick = () => { if (S.aba === 'ano') S.ano = String(Number(anoAtual()) - 1); else S.mes = addMes(S.mes, -1); mostrar(); };
@@ -248,7 +248,7 @@ function iniciar() {
 }
 function mostrar() {
   cabecalho();
-  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno, precos: telaPrecos, teste: telaTeste })[S.aba]();
+  ({ lancar: telaLancar, extrato: telaExtrato, mes: telaMes, saldos: telaSaldos, doces: telaDoces, conf: telaConf, cad: telaCad, cred: telaCred, ano: telaAno, precos: telaPrecos, teste: telaTeste, div: telaDividas })[S.aba]();
 }
 
 /* ---------------- lançar / editar ---------------- */
@@ -754,6 +754,83 @@ function formTeste(x) {
   if (x.id) $('btApagarTeste').onclick = e => {
     if (!e.target.dataset.conf) { e.target.dataset.conf = '1'; e.target.textContent = 'Toque de novo para apagar'; return; }
     api('excluirTeste', x.id, S.token).then(res => { fechar(); toast('Apagado'); desenharTeste(res); }).catch(() => {});
+  };
+}
+
+/* ---------------- 💳 dívidas ---------------- */
+const COR_SIT = { 'Em aberto': ['#fee2e2', '#b91c1c'], 'Negociando': ['#fef3c7', '#b45309'], 'Acordo fechado': ['#e0f2fe', '#0369a1'], 'Quitada': ['#dcfce7', '#15803d'] };
+const selSit = s => '<span class="selo" style="background:' + COR_SIT[s][0] + ';color:' + COR_SIT[s][1] + '">' + esc(s) + '</span>';
+function diasAte(hoje, d) { const t = x => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10)); return Math.round((t(d) - t(hoje)) / 864e5); }
+function ofertaTxt(d) {
+  if (d.vista && d.parcelas && d.parcela) return brl(d.vista) + ' à vista ou ' + d.parcelas + 'x ' + brl(d.parcela);
+  if (d.vista) return brl(d.vista);
+  if (d.parcelas && d.parcela) return d.parcelas + 'x ' + brl(d.parcela) + ' (' + brl(d.oferta) + ')';
+  return '';
+}
+function telaDividas() {
+  $('conteudo').innerHTML = '<div class="vazio">Carregando…</div>';
+  api('getDividas', S.token).then(desenharDividas).catch(() => {});
+}
+function desenharDividas(r) {
+  if (S.aba !== 'div') return;
+  S.dividas = r;
+  const t = r.total;
+  let html = '<div class="card"><div class="grade2">' +
+    '<div><small style="color:#6b7280">Dívidas em aberto</small><div style="font-size:20px;font-weight:700;color:#b91c1c">' + brl(t.original) + '</div><small style="color:#6b7280">' + t.abertas + (t.abertas === 1 ? ' dívida' : ' dívidas') + (t.quitadas ? ' · ' + t.quitadas + ' quitada' + (t.quitadas > 1 ? 's' : '') : '') + '</small></div>' +
+    '<div><small style="color:#6b7280">Pagando as ofertas</small><div style="font-size:20px;font-weight:700;color:#15803d">' + brl(t.oferta) + '</div><small style="color:#6b7280">economia de ' + brl(t.original - t.oferta) + '</small></div></div>' +
+    (t.falta !== t.oferta ? '<div style="margin-top:8px;font-size:14px">Ainda falta pagar: <b>' + brl(t.falta) + '</b></div>' : '') + '</div>';
+  const urgentes = r.dividas.filter(d => d.prazo && d.situacao !== 'Quitada' && d.situacao !== 'Acordo fechado' && diasAte(r.hoje, d.prazo) >= 0 && diasAte(r.hoje, d.prazo) <= 7);
+  if (urgentes.length) html += '<div class="explica" style="border-color:#f59e0b;background:#fffbeb">⏰ <b>' + urgentes.length + (urgentes.length === 1 ? ' oferta acaba' : ' ofertas acabam') + ' em breve</b> (até ' + br(urgentes[0].prazo) + '). ' +
+    '<a href="https://www.serasa.com.br/area-cliente/limpa-nome/acordos" target="_blank" rel="noopener">Abrir o Serasa Limpa Nome</a></div>';
+  html += '<button class="btn ve" id="btNovaDiv" style="margin:0 0 8px">+ Nova dívida</button>';
+  html += r.dividas.map((d, k) => {
+    const dias = d.prazo ? diasAte(r.hoje, d.prazo) : null;
+    const prazo = d.prazo && d.situacao !== 'Quitada' && d.situacao !== 'Acordo fechado' ? (dias < 0 ? ' · oferta venceu em ' + br(d.prazo) : ' · oferta até ' + br(d.prazo) + (dias === 0 ? ' (hoje!)' : dias === 1 ? ' (amanhã)' : ' (faltam ' + dias + ' dias)')) : '';
+    const oferta = ofertaTxt(d);
+    return '<div class="card itemDiv" data-k="' + k + '" style="cursor:pointer' + (d.situacao === 'Quitada' ? ';opacity:.65' : '') + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(d.credor) + '</b>' + selSit(d.situacao) + '</div>' +
+      '<small style="color:#6b7280">' + esc([d.tipo, d.origem, d.qtd > 1 ? d.qtd + ' dívidas juntas' : '', d.resp].filter(Boolean).join(' · ')) + prazo + '</small>' +
+      '<div style="margin-top:6px;font-size:15px">' + (oferta ? 'De <s>' + brl(d.original) + '</s> por <b>' + oferta + '</b>' + (d.desconto ? ' <span class="selo">-' + d.desconto + '%</span>' : '') : '<b>' + brl(d.original) + '</b> <small style="color:#6b7280">(sem oferta de desconto)</small>') + '</div>' +
+      (d.situacao === 'Acordo fechado' && d.parcelas ? '<div style="font-size:13px;color:#4b5563;margin-top:4px">Parcelas pagas: ' + (d.pagas || 0) + ' de ' + d.parcelas + ' · falta ' + brl(d.falta) + '</div>' : '') +
+      (d.obs ? '<div style="font-size:13px;margin-top:4px">💬 ' + esc(d.obs) + '</div>' : '') + '</div>';
+  }).join('') || '<div class="vazio">Nenhuma dívida. 🎉</div>';
+  $('conteudo').innerHTML = html;
+  $('btNovaDiv').onclick = () => formDivida({ resp: 'Alana', situacao: 'Em aberto', fonte: 'Serasa' });
+  document.querySelectorAll('.itemDiv').forEach(el => el.onclick = () => formDivida(r.dividas[el.dataset.k]));
+}
+function formDivida(x) {
+  const r = S.dividas;
+  const v = n => n ? Number(n).toFixed(2).replace('.', ',') : '';
+  const op = (ls, sel) => ls.map(s => '<option' + (s === sel ? ' selected' : '') + '>' + esc(s) + '</option>').join('');
+  abrir('<h2>' + (x.id ? esc(x.credor) : 'Nova dívida') + '</h2>' +
+    '<div class="grade2"><div><label class="c" for="dCredor">Quem cobra</label><input id="dCredor" value="' + esc(x.credor || '') + '" placeholder="Ex.: Recovery"></div>' +
+    '<div><label class="c" for="dOrigem">Dívida original de</label><input id="dOrigem" value="' + esc(x.origem || '') + '" placeholder="Ex.: Santander"></div></div>' +
+    '<div class="grade2"><div><label class="c" for="dTipo">Tipo</label><input id="dTipo" list="dlDTipo" value="' + esc(x.tipo || '') + '"><datalist id="dlDTipo"><option value="Conta atrasada"><option value="Dívida negativada"><option value="Grupo de dívidas"></datalist></div>' +
+    '<div><label class="c" for="dQtd">Quantas dívidas</label><input id="dQtd" inputmode="numeric" value="' + esc(x.qtd || 1) + '"></div></div>' +
+    '<div class="grade2"><div><label class="c" for="dOriginal">Valor da dívida (R$)</label><input id="dOriginal" inputmode="decimal" value="' + v(x.original) + '"></div>' +
+    '<div><label class="c" for="dVista">Oferta à vista (R$)</label><input id="dVista" inputmode="decimal" value="' + v(x.vista) + '"></div></div>' +
+    '<div class="grade2"><div><label class="c" for="dParcelas">Nº de parcelas</label><input id="dParcelas" inputmode="numeric" value="' + esc(x.parcelas || '') + '"></div>' +
+    '<div><label class="c" for="dParcela">Valor da parcela (R$)</label><input id="dParcela" inputmode="decimal" value="' + v(x.parcela) + '"></div></div>' +
+    '<div class="grade2"><div><label class="c" for="dPrazo">Oferta vale até</label><input id="dPrazo" type="date" value="' + esc(x.prazo || '') + '"></div>' +
+    '<div><label class="c" for="dResp">De quem é o CPF</label><input id="dResp" list="dlDResp" value="' + esc(x.resp || '') + '"><datalist id="dlDResp">' + r.pessoas.map(p => '<option value="' + esc(p) + '">').join('') + '</datalist></div></div>' +
+    '<label class="c" for="dSit">Situação</label><select id="dSit">' + op(r.situacoes, x.situacao || 'Em aberto') + '</select>' +
+    '<div class="grade2"><div><label class="c" for="dAcordo">Data do acordo</label><input id="dAcordo" type="date" value="' + esc(x.dataAcordo || '') + '"></div>' +
+    '<div><label class="c" for="dPagas">Parcelas já pagas</label><input id="dPagas" inputmode="numeric" value="' + esc(x.pagas || '') + '"></div></div>' +
+    '<label class="c" for="dObs">Observações</label><textarea id="dObs" placeholder="Ex.: protocolo do acordo, boleto vence dia 10">' + esc(x.obs || '') + '</textarea>' +
+    '<label class="c" for="dFonte">Onde apareceu</label><input id="dFonte" value="' + esc(x.fonte || '') + '" placeholder="Ex.: Serasa">' +
+    '<button class="btn ve" id="btSalvarDiv">Salvar</button>' + (x.id ? '<button class="btn vm" id="btApagarDiv">Apagar</button>' : ''));
+  $('btSalvarDiv').onclick = () => {
+    const o = { id: x.id || '', credor: $('dCredor').value.trim(), origem: $('dOrigem').value.trim(), tipo: $('dTipo').value.trim(), qtd: $('dQtd').value,
+      original: numero($('dOriginal').value), vista: numero($('dVista').value), parcelas: $('dParcelas').value, parcela: numero($('dParcela').value),
+      prazo: $('dPrazo').value, resp: $('dResp').value.trim(), situacao: $('dSit').value, dataAcordo: $('dAcordo').value, pagas: $('dPagas').value,
+      obs: $('dObs').value.trim(), fonte: $('dFonte').value.trim() };
+    if (!o.credor) return toast('Digite quem está cobrando.');
+    if (o.situacao === 'Acordo fechado' && !o.dataAcordo) o.dataAcordo = r.hoje;
+    api('salvarDivida', o, S.token).then(res => { fechar(); toast('✅ Dívida salva'); desenharDividas(res); }).catch(() => {});
+  };
+  if (x.id) $('btApagarDiv').onclick = e => {
+    if (!e.target.dataset.conf) { e.target.dataset.conf = '1'; e.target.textContent = 'Toque de novo para apagar'; return; }
+    api('excluirDivida', x.id, S.token).then(res => { fechar(); toast('Apagado'); desenharDividas(res); }).catch(() => {});
   };
 }
 
