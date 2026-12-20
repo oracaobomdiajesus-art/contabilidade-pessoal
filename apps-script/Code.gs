@@ -18,7 +18,7 @@
 const ABA = {
   LANC: 'Lançamentos', CAT: 'Categorias', RESP: 'Responsáveis', CONTAS: 'Contas',
   ORC: 'Orçamento', CONF: 'Conferência', CONFIG: 'Config', CRED: 'Créditos',
-  PRECOS: 'Preços', PROMO: 'Dias de promoção', TESTE: 'Testes de marca',
+  PRECOS: 'Preços', PROMO: 'Dias de promoção', TESTE: 'Testes de marca', DIV: 'Dívidas',
 };
 
 const CAMPOS = [
@@ -35,6 +35,8 @@ const CAB = {
   'Testes de marca': ['ID', 'Carimbo', 'Data', 'Item', 'Marca', 'Quem testou', 'Rendimento', 'Sabor', 'Textura', 'Nota geral', 'Obs'],
   Preços: ['ID', 'Carimbo', 'Data', 'Dia', 'Item', 'Marca', 'Local', 'Unidade', 'Quantidade', 'Preço', 'Promoção', 'Preço por unidade', 'Obs', 'Origem', 'Dura (dias)'],
   'Dias de promoção': ['Local', 'Dia da semana', 'O que costuma ter', 'Obs'],
+  Dívidas: ['ID', 'Carimbo', 'Credor', 'Origem', 'Tipo', 'Qtd de dívidas', 'Valor original', 'Oferta à vista', 'Parcelas',
+    'Valor da parcela', 'Prazo da oferta', 'Responsável', 'Situação', 'Data do acordo', 'Parcelas pagas', 'Obs', 'Fonte', 'Data da dívida'],
 };
 
 const CONTAS_PADRAO = [
@@ -924,6 +926,109 @@ function salvarPromocoes(lista, token) {
   return getPrecos(token);
 }
 
+/* ============================== DÍVIDAS ==============================
+ * Aba Dívidas: o que aparece no Serasa (ou em outro lugar) e o andamento de cada negociação.
+ * Situação: Em aberto → Negociando → Acordo fechado → Quitada. Oferta à vista OU parcelas × valor da parcela.
+ */
+const SITUACOES_DIVIDA = ['Em aberto', 'Negociando', 'Acordo fechado', 'Quitada'];
+
+/** As 6 dívidas que o Serasa mostrava em 20/12/2026 (entram uma vez só, quando a aba é criada). */
+const DIVIDAS_SERASA_INICIAIS = [
+  ['Recovery', '', 'Grupo de dívidas', 2, 17011.52, 847.17, '', '', '2026-12-23'],
+  ['Ipanema', 'Santander', 'Conta atrasada', 1, 975.25, 440.09, '', '', '2026-12-23'],
+  ['ARC4 Gestão de Ativos S.A.', 'Banco Santander (Brasil) S.A.', 'Conta atrasada', 1, 4049.47, '', 24, 32.60, '2026-12-23'],
+  ['Nubank', '', 'Dívida negativada', 1, 170.32, '', '', '', ''],
+  ['Tim', '', 'Grupo de dívidas', 2, 89.90, 44.95, '', '', '2026-12-23'],
+  ['Avon', '', 'Conta atrasada', 1, 3338.36, 19.01, '', '', '2026-12-23'],
+];
+
+function semearDividas_() {
+  const cfg = lerConfig_();
+  if (/^sim/i.test(String(cfg['Dívidas Serasa importadas'] || ''))) return;
+  const sh = aba_(ABA.DIV);
+  if (sh.getLastRow() < 2) {
+    const agora = new Date();
+    const linhas = DIVIDAS_SERASA_INICIAIS.map(d => [Utilities.getUuid().slice(0, 8), agora, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7],
+      d[8] ? dataDe_(d[8]) : '', 'Alana', 'Em aberto', '', '', d[4] === 170.32 ? 'Negativada: sem oferta de desconto no Serasa' : '', 'Serasa 20/12/2026', '']);
+    sh.getRange(2, 1, linhas.length, linhas[0].length).setValues(linhas);
+    sh.getRange('G:H').setNumberFormat('#,##0.00'); sh.getRange('J:J').setNumberFormat('#,##0.00');
+    ['K:K', 'N:N', 'R:R'].forEach(c => sh.getRange(c).setNumberFormat('dd/mm/yyyy'));
+  }
+  SpreadsheetApp.getActive().getSheetByName(ABA.CONFIG).appendRow(['Dívidas Serasa importadas', 'sim', 'As dívidas do Serasa de 20/12/2026 já foram gravadas na aba Dívidas.']);
+}
+
+function lerDividas_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const dt = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : dataTexto_(v);
+  return linhas_(ABA.DIV).filter(r => String(r[0]).trim() && String(r[2]).trim()).map(r => {
+    const parcelas = Math.round(num_(r[8])), parcela = num_(r[9]), vista = num_(r[7]), original = num_(r[6]);
+    const oferta = vista || (parcelas && parcela ? r2_(parcelas * parcela) : 0);
+    const situacao = SITUACOES_DIVIDA.indexOf(String(r[12]).trim()) >= 0 ? String(r[12]).trim() : 'Em aberto';
+    const pagas = Math.round(num_(r[14]));
+    return {
+      id: String(r[0]), credor: String(r[2]).trim(), origem: String(r[3] || '').trim(), tipo: String(r[4] || '').trim(),
+      qtd: Math.round(num_(r[5])) || 1, original, vista, parcelas, parcela, oferta,
+      economia: oferta && original > oferta ? r2_(original - oferta) : 0,
+      desconto: oferta && original > oferta ? Math.round((1 - oferta / original) * 100) : 0,
+      prazo: dt(r[10]), resp: String(r[11] || '').trim(), situacao, dataAcordo: dt(r[13]), pagas,
+      falta: situacao === 'Quitada' ? 0 : situacao === 'Acordo fechado' && parcelas && parcela ? r2_((parcelas - pagas) * parcela)
+        : situacao === 'Acordo fechado' && vista ? vista : (oferta || original),
+      obs: String(r[15] || ''), fonte: String(r[16] || ''), inicio: dt(r[17]),
+      negativada: /negativ/i.test(String(r[4] || '')),
+    };
+  });
+}
+
+function getDividas(token) {
+  exigirLogin_(token);
+  garantirEstrutura_();
+  semearDividas_();
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const hoje = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  // negativadas (sujam o nome) primeiro; quitadas por último
+  const ordem = d => SITUACOES_DIVIDA.indexOf(d.situacao) === 3 ? 2 : d.negativada ? 0 : 1;
+  // Dívida com mais de 5 anos (contando do vencimento) não pode negativar o nome e pode estar prescrita (Código Civil art. 206 §5º I; CDC art. 43 §1º).
+  const limite = (Number(hoje.slice(0, 4)) - 5) + hoje.slice(4);
+  const dividas = lerDividas_().map(d => Object.assign(d, { maisDe5Anos: !!d.inicio && d.inicio <= limite, anos: d.inicio ? Math.floor((Number(hoje.slice(0, 4)) * 12 + Number(hoje.slice(5, 7)) - Number(d.inicio.slice(0, 4)) * 12 - Number(d.inicio.slice(5, 7)) - (hoje.slice(8) < d.inicio.slice(8) ? 1 : 0)) / 12) : null })).sort((a, b) => ordem(a) - ordem(b) || (a.prazo || '9999').localeCompare(b.prazo || '9999') || b.original - a.original);
+  const abertas = dividas.filter(d => d.situacao !== 'Quitada');
+  return {
+    dividas, hoje, situacoes: SITUACOES_DIVIDA,
+    total: { original: soma_(abertas, 'original'), oferta: r2_(abertas.reduce((s, d) => s + (d.oferta || d.original), 0)),
+      falta: soma_(abertas, 'falta'), abertas: abertas.length, quitadas: dividas.length - abertas.length,
+      negativadas: abertas.filter(d => d.negativada).length, valorNegativado: soma_(abertas.filter(d => d.negativada), 'falta'), prescritas: abertas.filter(d => d.maisDe5Anos).length,
+      semData: abertas.filter(d => !d.inicio && !d.negativada).length },
+    pessoas: lerResponsaveis_(),
+  };
+}
+
+function salvarDivida(o, token) {
+  exigirLogin_(token);
+  if (!o || !String(o.credor || '').trim()) throw new Error('Digite quem está cobrando.');
+  garantirEstrutura_();
+  const d = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? dataDe_(v) : '';
+  const n0 = v => num_(v) || '';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sh = aba_(ABA.DIV);
+    const linha = [o.id || Utilities.getUuid().slice(0, 8), new Date(), String(o.credor).trim(), String(o.origem || '').trim(), String(o.tipo || '').trim(),
+      Math.round(num_(o.qtd)) || 1, num_(o.original), n0(o.vista), Math.round(num_(o.parcelas)) || '', n0(o.parcela), d(o.prazo),
+      String(o.resp || '').trim(), SITUACOES_DIVIDA.indexOf(o.situacao) >= 0 ? o.situacao : 'Em aberto', d(o.dataAcordo),
+      Math.round(num_(o.pagas)) || '', String(o.obs || '').trim(), String(o.fonte || '').trim(), d(o.inicio)];
+    const n = o.id ? linhaDoId_(sh, o.id) : 0;
+    if (n) sh.getRange(n, 1, 1, linha.length).setValues([linha]); else sh.appendRow(linha);
+  } finally { lock.releaseLock(); }
+  return getDividas(token);
+}
+
+function excluirDivida(id, token) {
+  exigirLogin_(token);
+  const sh = aba_(ABA.DIV);
+  const n = linhaDoId_(sh, id);
+  if (n) sh.deleteRow(n);
+  return getDividas(token);
+}
+
 /* ============================== TESTE DE MARCA ==============================
  * Aba Testes de marca: cada teste dá nota de 1 a 5 em rendimento, sabor e textura.
  * Nota geral = média das notas preenchidas. O resumo por item junta com o preço por unidade da aba Preços
@@ -1254,6 +1359,7 @@ const API_SITE = {
   getCreditos, transferirCredito, excluirMovCredito, getAno, planejarAnoPelaMedia,
   getReceitaDespesa, marcarLancConferido, getEntradaSaida, getAReceber,
   getPrecos, salvarPreco, excluirPreco, salvarPromocoes, getTestes, salvarTeste, excluirTeste,
+  getDividas, salvarDivida, excluirDivida,
 };
 
 function doPost(e) {
@@ -1278,7 +1384,7 @@ function doGet() {
 
 function garantirEstrutura_() {
   const ss = SpreadsheetApp.getActive();
-  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO, ABA.TESTE].some(n => !ss.getSheetByName(n))) configurarPlanilha();
+  if ([ABA.LANC, ABA.CONTAS, ABA.ORC, ABA.CONF, ABA.CONFIG, ABA.CRED, ABA.PRECOS, ABA.PROMO, ABA.TESTE, ABA.DIV].some(n => !ss.getSheetByName(n))) configurarPlanilha();
   if (!/^sim/i.test(String(lerConfig_()['Categorias separadas'] || ''))) separarCategorias_();
 }
 
