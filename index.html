@@ -796,7 +796,7 @@ function desenharDividas(r) {
     const oferta = ofertaTxt(d);
     return '<div class="card itemDiv" data-k="' + k + '" style="cursor:pointer' + (d.situacao === 'Quitada' ? ';opacity:.65' : '') + '">' +
       '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(d.credor) + '</b>' + selSit(d.situacao) + '</div>' +
-      (d.negativada ? '<span class="selo" style="background:#fee2e2;color:#b91c1c">🚫 Negativada: suja o nome</span>' : '') +
+      (d.negativada ? (d.situacao === 'Quitada' ? '<span class="selo">✅ Era negativada: paga</span>' : '<span class="selo" style="background:#fee2e2;color:#b91c1c">🚫 Negativada: suja o nome</span>') : '') +
       (d.maisDe5Anos ? '<span class="selo" style="background:#ede9fe;color:#6d28d9">⚖️ ' + d.anos + ' anos: pode estar prescrita' + (d.negativada ? ' (não deveria estar negativada!)' : '') + '</span>' : '') +
       (d.inicio && !d.maisDe5Anos ? '<span class="selo" style="background:#f3f4f6;color:#4b5563">desde ' + br(d.inicio) + '/' + d.inicio.slice(0, 4) + '</span>' : '') +
       '<small style="color:#6b7280">' + esc([d.tipo, d.origem, d.qtd > 1 ? d.qtd + ' dívidas juntas' : '', d.resp].filter(Boolean).join(' · ')) + prazo + '</small>' +

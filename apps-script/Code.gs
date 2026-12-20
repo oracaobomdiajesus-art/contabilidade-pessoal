@@ -932,13 +932,13 @@ function salvarPromocoes(lista, token) {
  */
 const SITUACOES_DIVIDA = ['Em aberto', 'Negociando', 'Acordo fechado', 'Quitada'];
 
-/** As 6 dívidas que o Serasa mostrava em 20/12/2026 (entram uma vez só, quando a aba é criada). */
+/** As 6 dívidas que o Serasa mostrava em 20/12/2026 (entram uma vez só, quando a aba é criada). Nubank e Tim: pagas em 20/12/2026. */
 const DIVIDAS_SERASA_INICIAIS = [
   ['Recovery', '', 'Grupo de dívidas', 2, 17011.52, 847.17, '', '', '2026-12-23'],
   ['Ipanema', 'Santander', 'Conta atrasada', 1, 975.25, 440.09, '', '', '2026-12-23'],
   ['ARC4 Gestão de Ativos S.A.', 'Banco Santander (Brasil) S.A.', 'Conta atrasada', 1, 4049.47, '', 24, 32.60, '2026-12-23'],
-  ['Nubank', '', 'Dívida negativada', 1, 170.32, '', '', '', ''],
-  ['Tim', '', 'Grupo de dívidas', 2, 89.90, 44.95, '', '', '2026-12-23'],
+  ['Nubank', '', 'Dívida negativada', 1, 170.32, '', '', '', '', 'Quitada'],
+  ['Tim', '', 'Grupo de dívidas', 2, 89.90, 44.95, '', '', '2026-12-23', 'Quitada'],
   ['Avon', '', 'Conta atrasada', 1, 3338.36, 19.01, '', '', '2026-12-23'],
 ];
 
@@ -949,7 +949,7 @@ function semearDividas_() {
   if (sh.getLastRow() < 2) {
     const agora = new Date();
     const linhas = DIVIDAS_SERASA_INICIAIS.map(d => [Utilities.getUuid().slice(0, 8), agora, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7],
-      d[8] ? dataDe_(d[8]) : '', 'Alana', 'Em aberto', '', '', d[4] === 170.32 ? 'Negativada: sem oferta de desconto no Serasa' : '', 'Serasa 20/12/2026', '']);
+      d[8] ? dataDe_(d[8]) : '', 'Alana', d[9] || 'Em aberto', d[9] ? dataDe_('2026-12-20') : '', '', d[9] ? 'Pago em 20/12/2026' : '', 'Serasa 20/12/2026', '']);
     sh.getRange(2, 1, linhas.length, linhas[0].length).setValues(linhas);
     sh.getRange('G:H').setNumberFormat('#,##0.00'); sh.getRange('J:J').setNumberFormat('#,##0.00');
     ['K:K', 'N:N', 'R:R'].forEach(c => sh.getRange(c).setNumberFormat('dd/mm/yyyy'));
