@@ -36,7 +36,7 @@ const CAB = {
   Preços: ['ID', 'Carimbo', 'Data', 'Dia', 'Item', 'Marca', 'Local', 'Unidade', 'Quantidade', 'Preço', 'Promoção', 'Preço por unidade', 'Obs', 'Origem', 'Dura (dias)'],
   'Dias de promoção': ['Local', 'Dia da semana', 'O que costuma ter', 'Obs'],
   Dívidas: ['ID', 'Carimbo', 'Credor', 'Origem', 'Tipo', 'Qtd de dívidas', 'Valor original', 'Oferta à vista', 'Parcelas',
-    'Valor da parcela', 'Prazo da oferta', 'Responsável', 'Situação', 'Data do acordo', 'Parcelas pagas', 'Obs', 'Fonte'],
+    'Valor da parcela', 'Prazo da oferta', 'Responsável', 'Situação', 'Data do acordo', 'Parcelas pagas', 'Obs', 'Fonte', 'Data da dívida'],
 };
 
 const CONTAS_PADRAO = [
@@ -949,10 +949,10 @@ function semearDividas_() {
   if (sh.getLastRow() < 2) {
     const agora = new Date();
     const linhas = DIVIDAS_SERASA_INICIAIS.map(d => [Utilities.getUuid().slice(0, 8), agora, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7],
-      d[8] ? dataDe_(d[8]) : '', 'Alana', 'Em aberto', '', '', d[4] === 170.32 ? 'Negativada: sem oferta de desconto no Serasa' : '', 'Serasa 20/12/2026']);
+      d[8] ? dataDe_(d[8]) : '', 'Alana', 'Em aberto', '', '', d[4] === 170.32 ? 'Negativada: sem oferta de desconto no Serasa' : '', 'Serasa 20/12/2026', '']);
     sh.getRange(2, 1, linhas.length, linhas[0].length).setValues(linhas);
     sh.getRange('G:H').setNumberFormat('#,##0.00'); sh.getRange('J:J').setNumberFormat('#,##0.00');
-    sh.getRange('K:K').setNumberFormat('dd/mm/yyyy'); sh.getRange('N:N').setNumberFormat('dd/mm/yyyy');
+    ['K:K', 'N:N', 'R:R'].forEach(c => sh.getRange(c).setNumberFormat('dd/mm/yyyy'));
   }
   SpreadsheetApp.getActive().getSheetByName(ABA.CONFIG).appendRow(['Dívidas Serasa importadas', 'sim', 'As dívidas do Serasa de 20/12/2026 já foram gravadas na aba Dívidas.']);
 }
@@ -973,7 +973,8 @@ function lerDividas_() {
       prazo: dt(r[10]), resp: String(r[11] || '').trim(), situacao, dataAcordo: dt(r[13]), pagas,
       falta: situacao === 'Quitada' ? 0 : situacao === 'Acordo fechado' && parcelas && parcela ? r2_((parcelas - pagas) * parcela)
         : situacao === 'Acordo fechado' && vista ? vista : (oferta || original),
-      obs: String(r[15] || ''), fonte: String(r[16] || ''),
+      obs: String(r[15] || ''), fonte: String(r[16] || ''), inicio: dt(r[17]),
+      negativada: /negativ/i.test(String(r[4] || '')),
     };
   });
 }
@@ -985,12 +986,16 @@ function getDividas(token) {
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const hoje = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   const ordem = d => SITUACOES_DIVIDA.indexOf(d.situacao) === 3 ? 1 : 0;
-  const dividas = lerDividas_().sort((a, b) => ordem(a) - ordem(b) || (a.prazo || '9999').localeCompare(b.prazo || '9999') || b.original - a.original);
+  // Dívida com mais de 5 anos (contando do vencimento) não pode negativar o nome e pode estar prescrita (Código Civil art. 206 §5º I; CDC art. 43 §1º).
+  const limite = (Number(hoje.slice(0, 4)) - 5) + hoje.slice(4);
+  const dividas = lerDividas_().map(d => Object.assign(d, { maisDe5Anos: !!d.inicio && d.inicio <= limite, anos: d.inicio ? Math.floor((Number(hoje.slice(0, 4)) * 12 + Number(hoje.slice(5, 7)) - Number(d.inicio.slice(0, 4)) * 12 - Number(d.inicio.slice(5, 7)) - (hoje.slice(8) < d.inicio.slice(8) ? 1 : 0)) / 12) : null })).sort((a, b) => ordem(a) - ordem(b) || (a.prazo || '9999').localeCompare(b.prazo || '9999') || b.original - a.original);
   const abertas = dividas.filter(d => d.situacao !== 'Quitada');
   return {
     dividas, hoje, situacoes: SITUACOES_DIVIDA,
     total: { original: soma_(abertas, 'original'), oferta: r2_(abertas.reduce((s, d) => s + (d.oferta || d.original), 0)),
-      falta: soma_(abertas, 'falta'), abertas: abertas.length, quitadas: dividas.length - abertas.length },
+      falta: soma_(abertas, 'falta'), abertas: abertas.length, quitadas: dividas.length - abertas.length,
+      negativadas: abertas.filter(d => d.negativada).length, prescritas: abertas.filter(d => d.maisDe5Anos).length,
+      semData: abertas.filter(d => !d.inicio && !d.negativada).length },
     pessoas: lerResponsaveis_(),
   };
 }
@@ -1008,7 +1013,7 @@ function salvarDivida(o, token) {
     const linha = [o.id || Utilities.getUuid().slice(0, 8), new Date(), String(o.credor).trim(), String(o.origem || '').trim(), String(o.tipo || '').trim(),
       Math.round(num_(o.qtd)) || 1, num_(o.original), n0(o.vista), Math.round(num_(o.parcelas)) || '', n0(o.parcela), d(o.prazo),
       String(o.resp || '').trim(), SITUACOES_DIVIDA.indexOf(o.situacao) >= 0 ? o.situacao : 'Em aberto', d(o.dataAcordo),
-      Math.round(num_(o.pagas)) || '', String(o.obs || '').trim(), String(o.fonte || '').trim()];
+      Math.round(num_(o.pagas)) || '', String(o.obs || '').trim(), String(o.fonte || '').trim(), d(o.inicio)];
     const n = o.id ? linhaDoId_(sh, o.id) : 0;
     if (n) sh.getRange(n, 1, 1, linha.length).setValues([linha]); else sh.appendRow(linha);
   } finally { lock.releaseLock(); }

@@ -782,6 +782,12 @@ function desenharDividas(r) {
   const urgentes = r.dividas.filter(d => d.prazo && d.situacao !== 'Quitada' && d.situacao !== 'Acordo fechado' && diasAte(r.hoje, d.prazo) >= 0 && diasAte(r.hoje, d.prazo) <= 7);
   if (urgentes.length) html += '<div class="explica" style="border-color:#f59e0b;background:#fffbeb">⏰ <b>' + urgentes.length + (urgentes.length === 1 ? ' oferta acaba' : ' ofertas acabam') + ' em breve</b> (até ' + br(urgentes[0].prazo) + '). ' +
     '<a href="https://www.serasa.com.br/area-cliente/limpa-nome/acordos" target="_blank" rel="noopener">Abrir o Serasa Limpa Nome</a></div>';
+  html += '<div class="explica">⚖️ <b>Negativada x mais de 5 anos.</b> Uma dívida só pode ficar negativada (sujar o nome) por até 5 anos, contados do vencimento. ' +
+    'Depois disso ela costuma estar <b>prescrita</b>: a empresa não pode mais cobrar na Justiça, mas ainda pode oferecer acordo no Serasa como "conta atrasada", sem sujar o nome. ' +
+    'Anote em cada dívida a <b>data da dívida</b> (o vencimento mais antigo, que aparece no detalhe do Serasa ou no consumidor.gov.br) para o site marcar.' +
+    (t.negativadas || t.prescritas || t.semData ? '<div class="chips">' + (t.negativadas ? '<span class="selo" style="background:#fee2e2;color:#b91c1c">🚫 ' + t.negativadas + ' negativada' + (t.negativadas > 1 ? 's' : '') + '</span>' : '') +
+      (t.prescritas ? '<span class="selo" style="background:#ede9fe;color:#6d28d9">⚖️ ' + t.prescritas + ' com mais de 5 anos</span>' : '') +
+      (t.semData ? '<span class="selo" style="background:#f3f4f6;color:#4b5563">❓ ' + t.semData + ' sem data da dívida</span>' : '') + '</div>' : '') + '</div>';
   html += '<button class="btn ve" id="btNovaDiv" style="margin:0 0 8px">+ Nova dívida</button>';
   html += r.dividas.map((d, k) => {
     const dias = d.prazo ? diasAte(r.hoje, d.prazo) : null;
@@ -789,6 +795,9 @@ function desenharDividas(r) {
     const oferta = ofertaTxt(d);
     return '<div class="card itemDiv" data-k="' + k + '" style="cursor:pointer' + (d.situacao === 'Quitada' ? ';opacity:.65' : '') + '">' +
       '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(d.credor) + '</b>' + selSit(d.situacao) + '</div>' +
+      (d.negativada ? '<span class="selo" style="background:#fee2e2;color:#b91c1c">🚫 Negativada: suja o nome</span>' : '') +
+      (d.maisDe5Anos ? '<span class="selo" style="background:#ede9fe;color:#6d28d9">⚖️ ' + d.anos + ' anos: pode estar prescrita' + (d.negativada ? ' (não deveria estar negativada!)' : '') + '</span>' : '') +
+      (d.inicio && !d.maisDe5Anos ? '<span class="selo" style="background:#f3f4f6;color:#4b5563">desde ' + br(d.inicio) + '/' + d.inicio.slice(0, 4) + '</span>' : '') +
       '<small style="color:#6b7280">' + esc([d.tipo, d.origem, d.qtd > 1 ? d.qtd + ' dívidas juntas' : '', d.resp].filter(Boolean).join(' · ')) + prazo + '</small>' +
       '<div style="margin-top:6px;font-size:15px">' + (oferta ? 'De <s>' + brl(d.original) + '</s> por <b>' + oferta + '</b>' + (d.desconto ? ' <span class="selo">-' + d.desconto + '%</span>' : '') : '<b>' + brl(d.original) + '</b> <small style="color:#6b7280">(sem oferta de desconto)</small>') + '</div>' +
       (d.situacao === 'Acordo fechado' && d.parcelas ? '<div style="font-size:13px;color:#4b5563;margin-top:4px">Parcelas pagas: ' + (d.pagas || 0) + ' de ' + d.parcelas + ' · falta ' + brl(d.falta) + '</div>' : '') +
@@ -807,6 +816,7 @@ function formDivida(x) {
     '<div><label class="c" for="dOrigem">Dívida original de</label><input id="dOrigem" value="' + esc(x.origem || '') + '" placeholder="Ex.: Santander"></div></div>' +
     '<div class="grade2"><div><label class="c" for="dTipo">Tipo</label><input id="dTipo" list="dlDTipo" value="' + esc(x.tipo || '') + '"><datalist id="dlDTipo"><option value="Conta atrasada"><option value="Dívida negativada"><option value="Grupo de dívidas"></datalist></div>' +
     '<div><label class="c" for="dQtd">Quantas dívidas</label><input id="dQtd" inputmode="numeric" value="' + esc(x.qtd || 1) + '"></div></div>' +
+    '<label class="c" for="dInicio">Data da dívida <small style="font-weight:400">(vencimento mais antigo; mais de 5 anos = pode estar prescrita)</small></label><input id="dInicio" type="date" value="' + esc(x.inicio || '') + '">' +
     '<div class="grade2"><div><label class="c" for="dOriginal">Valor da dívida (R$)</label><input id="dOriginal" inputmode="decimal" value="' + v(x.original) + '"></div>' +
     '<div><label class="c" for="dVista">Oferta à vista (R$)</label><input id="dVista" inputmode="decimal" value="' + v(x.vista) + '"></div></div>' +
     '<div class="grade2"><div><label class="c" for="dParcelas">Nº de parcelas</label><input id="dParcelas" inputmode="numeric" value="' + esc(x.parcelas || '') + '"></div>' +
@@ -823,7 +833,7 @@ function formDivida(x) {
     const o = { id: x.id || '', credor: $('dCredor').value.trim(), origem: $('dOrigem').value.trim(), tipo: $('dTipo').value.trim(), qtd: $('dQtd').value,
       original: numero($('dOriginal').value), vista: numero($('dVista').value), parcelas: $('dParcelas').value, parcela: numero($('dParcela').value),
       prazo: $('dPrazo').value, resp: $('dResp').value.trim(), situacao: $('dSit').value, dataAcordo: $('dAcordo').value, pagas: $('dPagas').value,
-      obs: $('dObs').value.trim(), fonte: $('dFonte').value.trim() };
+      obs: $('dObs').value.trim(), fonte: $('dFonte').value.trim(), inicio: $('dInicio').value };
     if (!o.credor) return toast('Digite quem está cobrando.');
     if (o.situacao === 'Acordo fechado' && !o.dataAcordo) o.dataAcordo = r.hoje;
     api('salvarDivida', o, S.token).then(res => { fechar(); toast('✅ Dívida salva'); desenharDividas(res); }).catch(() => {});
